@@ -16,8 +16,49 @@ const LAYOUT = {
   pitch_mm: 2.0, dot_d_mm: 1.0, ni: 33, nj: 22, roi_margin_mm: 0.5,
   windows: [ { name: 'L', i0: 6, i1: 14, j0: 8, j1: 13 }, { name: 'S', i0: 22, i1: 24, j0: 10, j1: 11 } ],
   // window sizes that exist only on printed reference cards (20 x 13 missing dots = 40 x 26 mm open area)
-  card_windows: [ { name: 'XL', i0: 0, i1: 19, j0: 0, j1: 12 } ]
+  card_windows: [ { name: 'XL', i0: 0, i1: 19, j0: 0, j1: 12 } ],
+  // Stitching card: 26 x 19 lattice, frame three dots wide round a 20 x 13 open area. The two inner rows are complete (so the card
+  // also reads as an XL card); the outer row has dots left out in a pattern that tells a close-up which part of the frame it shows.
+  // 'code' runs clockwise round the outer row from the top-left dot (seen from above, i to the right, j down): 1 = dot, 0 = none.
+  mosaic: { ni: 26, nj: 19, i0: 3, i1: 22, j0: 3, j1: 15, code: '11010101110101011110111011101010110111101011101010101011010111010111111111110101111011' }
 };
+function mosaicClass(lay) {   // class of every lattice site of the stitching card: 1 dot, 2 left-out code dot, 3 open area
+  const M = lay.mosaic, cls = new Uint8Array(M.ni * M.nj), ring = [];
+  for (let i = 0; i < M.ni; i++) ring.push([i, 0]); for (let j = 1; j < M.nj; j++) ring.push([M.ni - 1, j]);
+  for (let i = M.ni - 2; i >= 0; i--) ring.push([i, M.nj - 1]); for (let j = M.nj - 2; j >= 1; j--) ring.push([0, j]);
+  for (let j = 0; j < M.nj; j++) for (let i = 0; i < M.ni; i++) cls[j * M.ni + i] = i >= M.i0 && i <= M.i1 && j >= M.j0 && j <= M.j1 ? 3 : 1;
+  ring.forEach((p, k) => { if (M.code[k] === '0') cls[p[1] * M.ni + p[0]] = 2; });
+  return { cls, ring };
+}
+// Which part of the stitching card does this photo show? 'state(i,j)' is 1 where the photo has a dot at its own lattice site,
+// 0 where the site is in view but empty, -1 where it is out of view. Tries every placement and quarter turn (mirror images only
+// when the photo's lattice axes are mirrored) and returns the map from photo indices to card indices, if one stands clear.
+function mosaicLocate(state, i0, i1, j0, j1, hand, lay) {
+  const M = lay.mosaic, { cls } = mosaicClass(lay), sites = [];
+  for (let i = i0 - 2; i <= i1 + 2; i++) for (let j = j0 - 2; j <= j1 + 2; j++) { const s = state(i, j); if (s >= 0) sites.push([i, j, s]); }
+  const T = hand > 0 ? [[1, 0, 0, 1], [0, -1, 1, 0], [-1, 0, 0, -1], [0, 1, -1, 0]] : [[1, 0, 0, -1], [-1, 0, 0, 1], [0, 1, 1, 0], [0, -1, -1, 0]];
+  let best = null, second = -Infinity;
+  for (const t of T) {
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const q of sites) { if (!q[2]) continue; const u = t[0] * q[0] + t[1] * q[1], v = t[2] * q[0] + t[3] * q[1]; if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v; }
+    for (let ti = -u1 - 2; ti <= M.ni + 1 - u0; ti++) for (let tj = -v1 - 2; tj <= M.nj + 1 - v0; tj++) {
+      let sc = 0, hit = 0;
+      for (const q of sites) { const I = t[0] * q[0] + t[1] * q[1] + ti, J = t[2] * q[0] + t[3] * q[1] + tj, c = I < 0 || J < 0 || I >= M.ni || J >= M.nj ? 0 : cls[J * M.ni + I];
+        if (q[2]) { if (c === 1) { sc += 1; hit++; } else sc -= c === 3 ? 0.5 : 2; }
+        else if (c === 1) sc -= 1.5; else if (c === 2) sc += 1; }
+      if (!best || sc > best.sc) { if (best) second = Math.max(second, best.sc); best = { sc, hit, t, ti, tj }; } else if (sc > second) second = sc;
+    }
+  }
+  if (!best || best.hit < 12 || best.sc < 10 || best.sc - second < 3) return null;
+  return { a: best.t[0], b: best.t[1], c: best.t[2], d: best.t[3], ti: best.ti, tj: best.tj, score: best.sc, margin: best.sc - second };
+}
+function clipPoly(poly, x0, y0, x1, y1) {   // Sutherland-Hodgman against an upright rectangle
+  const edges = [[p => p[0] >= x0, (a, b) => [x0, a[1] + (b[1] - a[1]) * (x0 - a[0]) / (b[0] - a[0])]], [p => p[0] <= x1, (a, b) => [x1, a[1] + (b[1] - a[1]) * (x1 - a[0]) / (b[0] - a[0])]],
+    [p => p[1] >= y0, (a, b) => [a[0] + (b[0] - a[0]) * (y0 - a[1]) / (b[1] - a[1]), y0]], [p => p[1] <= y1, (a, b) => [a[0] + (b[0] - a[0]) * (y1 - a[1]) / (b[1] - a[1]), y1]]];
+  let out = poly;
+  for (const [inside, cut] of edges) { const inp = out; out = []; for (let k = 0; k < inp.length; k++) { const a = inp[k], b = inp[(k + 1) % inp.length], ia = inside(a), ib = inside(b); if (ia) out.push(a); if (ia !== ib) out.push(cut(a, b)); } if (!out.length) break; }
+  return out;
+}
 
 /* ---------------- basic image ops ---------------- */
 let LIN = null;
@@ -409,6 +450,22 @@ function calibrate(g, w, h, opts = {}) {
   let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity; for (const p of pts) { i0 = Math.min(i0, p.i); i1 = Math.max(i1, p.i); j0 = Math.min(j0, p.j); j1 = Math.max(j1, p.j); }
   const inImg = (i, j) => { const q = fit.D.dist(...apply(fit.H, i * pitch, j * pitch)), m = 0.3 * pitchPx; return q[0] > m && q[1] > m && q[0] < w - m && q[1] < h - m; };
   const state = (i, j) => occ.has(K(i, j)) ? 1 : inImg(i, j) ? 0 : -1;
+  if (opts.mosaic) {   // a close-up of part of the stitching card: place it on the card, then work in card coordinates
+    const M = lay.mosaic, loc = mosaicLocate(state, i0, i1, j0, j1, fit.H[0] * fit.H[4] - fit.H[1] * fit.H[3], lay);
+    if (!loc) return { ok: false, why: 'Could not tell which part of the stitching card this is. Each close-up needs a corner, or a long stretch, of the dotted frame including its outer row. Use the card marked XL-M.' };
+    pts = pts.map(p => ({ x: p.x, y: p.y, i: loc.a * p.i + loc.b * p.j + loc.ti, j: loc.c * p.i + loc.d * p.j + loc.tj }));
+    fit = fitWithDistortion(pts, w, h, pitch);
+    const res2 = planeResiduals(pts, fit, pitch), rr = lay.dot_d_mm / 2 + lay.roi_margin_mm;
+    const roi = [(M.i0 - 1) * pitch + rr, (M.i1 + 1) * pitch - rr, (M.j0 - 1) * pitch + rr, (M.j1 + 1) * pitch - rr];
+    const cal = { ok: true, kind: 'mosaic', w, h, H: fit.H, Hi: inv3(fit.H), k1: fit.D.k1, pitch, nDots: pts.length, rmsUm: Math.sqrt(res2.reduce((a, b) => a + b * b, 0) / res2.length) * 1000, window: 'M', roi, box: roi,
+      edgeWidthPx: R.edgeWidthPx, dotCoreRatio: R.coreRatio, dotDiaMm: isFinite(R.dotDiaPx) ? R.dotDiaPx * pitch / pitchPx : lay.dot_d_mm, polarity, whiteRef, locMargin: loc.margin, dots: pts.map(p => [p.x, p.y]) };
+    const mgp = Math.max(4, Math.round(0.004 * Math.max(w, h)));
+    const poly = clipPoly(roiPolygon(cal, 24), mgp, mgp, w - 1 - mgp, h - 1 - mgp);
+    let ar = 0, sx = 0, sy = 0; for (let k = 0; k < poly.length; k++) { const p = poly[k], q = poly[(k + 1) % poly.length], c = p[0] * q[1] - q[0] * p[1]; ar += c; sx += (p[0] + q[0]) * c; sy += (p[1] + q[1]) * c; }
+    if (poly.length < 3 || Math.abs(ar) / 2 < 0.03 * w * h) return { ok: false, why: 'The frame is in view but hardly any of the open area is. Move so the sample fills more of the picture.' };
+    cal.roiImg = poly; cal.umPerPx = Math.sqrt(jacDet(cal, sx / (3 * ar), sy / (3 * ar))) * 1000;
+    return cal;
+  }
   let best = null;
   for (const win of lay.windows.concat(lay.card_windows || [])) for (const sw of [false, true]) {
     const di = sw ? win.j1 - win.j0 + 1 : win.i1 - win.i0 + 1, dj = sw ? win.i1 - win.i0 + 1 : win.j1 - win.j0 + 1;
@@ -706,6 +763,6 @@ function stats(sizes, masses, bins = '2') {
   return st;
 }
 
-const API = { LAYOUT, COINS, calibrateCoin, grayLinear, downsample, boxBlur, background, calibrate, measureParticles, quality, stats, toPlane, toImage, roiPolygon, fitH, apply, inv3, mkDist };
+const API = { LAYOUT, COINS, calibrateCoin, mosaicClass, mosaicLocate, grayLinear, downsample, boxBlur, background, calibrate, measureParticles, quality, stats, toPlane, toImage, roiPolygon, fitH, apply, inv3, mkDist };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.PF = API;
 })(typeof self !== 'undefined' ? self : this);

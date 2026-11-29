@@ -225,6 +225,16 @@ For a fast size check that beats judging by eye, switch **Capture → Quick esti
 
 The card gives scale, tilt and lens distortion from its dots; a coin gives scale and tilt only. In both cases particles under 6 pixels across are marked "too small to size" and left out, and the app states that cut-off (typically 200–450 µm hand-held), so fines are missing from quick results. Move closer to lower it. `film/make_reference_cards.py` regenerates the card PDF.
 
+## 4b. Stitching close-ups (finer detail over the whole card)
+
+One photo of the whole large card is coarse (about 35 µm per pixel hand-held). To keep close-up resolution over the full 40 × 26 mm area, switch **Capture → Stitch close-ups** and use an **XL-M card** (in the same PDF; its outer row of dots has gaps).
+
+1. Sprinkle a thin layer in the open area and do not disturb it between shots.
+2. Take four close-ups, one over each corner. Each must show that corner of the dotted frame out to its outer row, and overlap its neighbours by about a quarter.
+3. Watch the coverage map under the buttons: green is photographed, red is not. It reads "Whole open area covered" when you are done.
+
+The gaps in the outer row tell the app where each close-up sits on the card, so every photo is calibrated on its own and placed in card coordinates. A particle seen in two photos is counted once (grey outline in the other photo). The XL-M card also works as an ordinary card in Quick estimate.
+
 ## 5. Building the phone apps
 
 The app is plain HTML/JS in `www/`. You can use it three ways:

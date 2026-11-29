@@ -7,7 +7,7 @@ self.onmessage = (e) => {
     const o = m.opts, coin = o.quick && o.coinDia > 0;
     // Quick estimate: a coin (or other round object) gives the scale, or a printed reference card at its nominal pitch.
     const cal = coin ? PF.calibrateCoin(g, m.w, m.h, { coinDiaMm: o.coinDia, coinThickMm: o.coinThick, polarity: o.polarity })
-      : PF.calibrate(g, m.w, m.h, { pitch_mm: o.quick ? PF.LAYOUT.pitch_mm : o.pitch, polarity: o.polarity });
+      : PF.calibrate(g, m.w, m.h, { pitch_mm: o.quick || o.mosaic ? PF.LAYOUT.pitch_mm : o.pitch, polarity: o.polarity, mosaic: !!o.mosaic });
     if (m.kind === 'live') {
       if (!cal.ok) { self.postMessage({ id: m.id, kind: 'live', ok: false, why: cal.why }); return; }
       const a = PF.toPlane(cal, 0, m.h / 2), b = PF.toPlane(cal, m.w, m.h / 2);

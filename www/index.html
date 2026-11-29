@@ -104,10 +104,10 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
     </div>
     <div class="card">
       <h2 id="capTitle">Photograph the tray</h2>
-      <div class="seg" id="modeSeg" style="margin-bottom:12px"><button type="button" data-m="precise">Precise (tray)</button><button type="button" data-m="quick">Quick estimate</button></div>
+      <div class="seg" id="modeSeg" style="margin-bottom:12px"><button type="button" data-m="precise">Precise</button><button type="button" data-m="quick">Quick estimate</button><button type="button" data-m="mosaic">Stitch close-ups</button></div>
       <div id="quickBox" hidden style="margin-bottom:12px">
-        <label class="f" for="sRef">Size reference in the photo</label>
-        <select id="sRef"><option value="card">Printed reference card</option><option value="us_quarter">US quarter (24.26 mm)</option><option value="us_nickel">US nickel (21.21 mm)</option><option value="us_penny">US penny (19.05 mm)</option><option value="us_dime">US dime (17.91 mm)</option><option value="eur_1">1 euro (23.25 mm)</option><option value="eur_2">2 euro (25.75 mm)</option><option value="custom">Other round, flat object…</option></select>
+        <div id="refPick"><label class="f" for="sRef">Size reference in the photo</label>
+        <select id="sRef"><option value="card">Printed reference card</option><option value="us_quarter">US quarter (24.26 mm)</option><option value="us_nickel">US nickel (21.21 mm)</option><option value="us_penny">US penny (19.05 mm)</option><option value="us_dime">US dime (17.91 mm)</option><option value="eur_1">1 euro (23.25 mm)</option><option value="eur_2">2 euro (25.75 mm)</option><option value="custom">Other round, flat object…</option></select></div>
         <div id="refDiaWrap" hidden><label class="f" for="sRefDia">Its diameter (mm)</label><input id="sRefDia" type="number" step="0.01" min="3" max="100" value="25"></div>
         <button class="btn" id="btnCards" type="button" style="width:100%;margin-top:10px">Print reference cards</button>
       </div>
@@ -119,6 +119,7 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
       <input type="file" id="fileImport" accept="image/*" multiple hidden>
       <button class="btn" id="btnLive" type="button" style="width:100%;margin-top:10px">Align camera (live check)</button>
       <p class="hint" id="capHint" style="margin-top:12px"></p>
+      <div id="mosaicMap" hidden></div>
     </div>
     <div class="card" id="standCard">
       <h2>Stand setup</h2>
@@ -150,6 +151,7 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
     <div class="card" id="resPhotosCard" hidden>
       <div class="row" style="justify-content:space-between"><h2 id="resPhotosTitle" style="margin:0"></h2><span id="resPhotosBtns"><button class="btn sm" id="useAll" type="button">All</button> <button class="btn sm" id="useNone" type="button">None</button></span></div>
       <ul class="uselist" id="resPhotos"></ul>
+      <div id="mosaicMap2" hidden></div>
       <p class="hint" style="margin:6px 0 0">Untick a photo to leave it out. Everything below, and the exports, cover only the ticked photos.</p>
     </div>
     <div class="card">
@@ -262,7 +264,7 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
     </div>
     <p class="hint" style="margin-top:14px">Measures particle size distributions (about 100–2000 µm) from phone photos of the Particle Field calibration tray. Every photo calibrates itself from the tray's dot grid. Photos are analysed on this device and are not uploaded.</p>
     <table style="margin-top:6px">
-      <tr><td>Modes</td><td>Precise (stand + tray) · Quick estimate (reference card or coin)</td></tr>
+      <tr><td>Modes</td><td>Precise (stand + tray) · Quick estimate (reference card or coin) · Stitch close-ups (XL-M card)</td></tr>
       <tr><td>Lighting modes</td><td>Backlit (dark on white), side-lit (bright on black)</td></tr>
       <tr><td>Tray dot pitch in use</td><td id="aboutPitch"></td></tr>
       <tr><td>Running as</td><td id="aboutMode"></td></tr>

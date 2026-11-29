@@ -1,9 +1,9 @@
 /* Particle Field — mobile UI. Measurement lives in core.js (runs in worker.js). */
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const VERSION = '1.5.0', BUILD = '2026-11-28';              // keep in step with the cache name in sw.js
+const VERSION = '1.6.0', BUILD = '2026-11-28';              // keep in step with the cache name in sw.js
 const MAXPIX = 16.0e6;               // iOS canvas limit is 16.7 MP; 48 MP photos are downscaled 2x (≈ their real resolution)
-const OVC = { ok: '#35e0c2', fine: '#ffb020', coarse: '#be96ff', edge: '#80929a', clump: '#ff5a7a' };
+const OVC = { ok: '#35e0c2', fine: '#ffb020', coarse: '#be96ff', edge: '#80929a', clump: '#ff5a7a', dup: '#5d6b73' };
 
 /* ---------------- settings ---------------- */
 const DEF = { pitch: 2.0, measure: 'ecd', min: 80, max: 0, thrMode: 'half', thr: 0.5, split: true, height: true, bins: '2', shape: 'sphere', stillW: 4032, standH: '21', customZ: 25, basis: 'number', polarity: 'auto', bright: 15, clumps: true, mode: 'precise', ref: 'card', refDia: 25 };
@@ -13,6 +13,7 @@ const saveS = () => { try { localStorage.setItem('pf.settings', JSON.stringify(S
 const Zmm = () => S.standH === 'custom' ? +S.customZ : +S.standH;
 const QUICK_MIN_PX = 6;              // quick estimates do not size anything smaller than this many pixels across
 const quick = () => S.mode === 'quick';
+const mosaicOn = () => S.mode === 'mosaic';    // several overlapping close-ups of one stitching card
 function refObj() {                  // the round reference object for quick estimates, or null when the printed card is used
   if (!quick() || S.ref === 'card') return null;
   if (S.ref === 'custom') return +S.refDia > 0 ? { name: `${+S.refDia} mm round object`, d: +S.refDia, t: 0 } : { name: 'round object', d: 0, t: 0 };
@@ -66,14 +67,16 @@ async function pump() {
     if (!r.thumb) r.thumb = thumbOf(d.canvas);
     const img = d.canvas.getContext('2d').getImageData(0, 0, d.w, d.h);
     // a photo keeps the mode and reference it was taken with, so switching mode later does not disturb earlier photos
-    if (!r.cfg) { const ro0 = refObj(); if (quick() && S.ref === 'custom' && !(ro0.d > 0)) throw new Error('enter the diameter of the reference object first'); r.cfg = { q: quick(), ro: ro0 }; }
+    if (!r.cfg) { const ro0 = refObj(); if (quick() && S.ref === 'custom' && !(ro0.d > 0)) throw new Error('enter the diameter of the reference object first'); r.cfg = { q: quick(), ro: ro0, mosaic: mosaicOn() }; }
     const q = r.cfg.q, ro = r.cfg.ro;
-    const opts = { pitch: +S.pitch, polarity: S.polarity, brightThr: (+S.bright || 15) / 100, thrMode: S.thrMode, thr: +S.thr, split: S.split, heightZmm: !q && S.height ? Zmm() : 0, maxSizeUm: S.max > 0 ? Math.max(+S.max, 500) : q ? 5000 : 2500,
-      quick: q, coinDia: ro ? ro.d : 0, coinThick: ro ? ro.t : 0 };
+    const opts = { pitch: +S.pitch, polarity: S.polarity, brightThr: (+S.bright || 15) / 100, thrMode: S.thrMode, thr: +S.thr, split: S.split, heightZmm: !q && !r.cfg.mosaic && S.height ? Zmm() : 0, maxSizeUm: S.max > 0 ? Math.max(+S.max, 500) : q ? 5000 : 2500,
+      quick: q, mosaic: !!r.cfg.mosaic, coinDia: ro ? ro.d : 0, coinThick: ro ? ro.t : 0 };
     const key = analysisKey();
     const out = await runWorker({ id: ++uid, rgba: img.data.buffer, w: d.w, h: d.h, opts }, [img.data.buffer]);
     if (!IM.includes(r)) { busy = false; pump(); return; }
-    if (out.ok) { Object.assign(r, { state: 'done', cal: out.cal, res: out.res, q: out.q, key, why: '', quick: q, refName: ro ? ro.name : 'Reference card', minUm: QUICK_MIN_PX * out.cal.umPerPx * (out.res.f || 1) }); r.prev = previewOf(d.canvas, out.res); r.scaled = d.scaled; }
+    if (out.ok) { if (out.cal.kind === 'mosaic') {   // where this close-up sits on the card (mm), and every particle's place there
+        const P = window.PF; r.foot = out.res.roiPoly.map(p => P.toPlane(out.cal, p[0], p[1])); for (const p of out.res.parts) { const c = P.toPlane(out.cal, p.cx, p.cy); p.X = c[0]; p.Y = c[1]; } }
+      Object.assign(r, { state: 'done', cal: out.cal, res: out.res, q: out.q, key, why: '', quick: q, mosaic: out.cal.kind === 'mosaic', refName: ro ? ro.name : 'Reference card', minUm: QUICK_MIN_PX * out.cal.umPerPx * (out.res.f || 1) }); r.prev = previewOf(d.canvas, out.res); r.scaled = d.scaled; }
     else Object.assign(r, { state: 'fail', why: out.why, key });
   } catch (e) { Object.assign(r, { state: 'fail', why: /diameter/.test(e.message || '') ? 'Quick estimate: ' + e.message + '.' : 'Could not open this photo (' + (e.message || e) + '). Try JPEG.' }); }
   busy = false; renderAll(); pump();
@@ -89,23 +92,59 @@ function reanalyse() { const k = analysisKey(); let n = 0; for (const r of IM) i
 
 /* ---------------- derived results ---------------- */
 const usedPhotos = () => IM.filter(r => r.state === 'done' && r.use !== false);   // photos that feed the Results tab
+// Stitched close-ups: a particle seen in two overlapping photos is kept once (from the sharper photo).
+function dedupe() {
+  const ms = IM.filter(r => r.state === 'done' && r.mosaic && r.use !== false).sort((p, q) => p.cal.umPerPx - q.cal.umPerPx), cell = 1, grid = new Map();
+  for (const r of ms) { const mine = [];
+    for (const p of r.res.parts) { if (p.status === 'edge') continue; let dup = false; const gx = Math.floor(p.X / cell), gy = Math.floor(p.Y / cell);
+      for (let dx = -1; dx <= 1 && !dup; dx++) for (let dy = -1; dy <= 1 && !dup; dy++) for (const q of grid.get((gx + dx) + ',' + (gy + dy)) || []) if (Math.hypot(q.X - p.X, q.Y - p.Y) < Math.max(0.06, 0.35 * Math.max(q.ecd, p.ecd) / 1000)) { dup = true; break; }
+      if (dup) p.status = 'dup'; else mine.push([gx + ',' + gy, p]); }
+    for (const [k, p] of mine) { if (!grid.has(k)) grid.set(k, []); grid.get(k).push(p); } }   // added after the photo is done, so a photo never de-duplicates against itself
+}
+// How much of the card's open area the selected close-ups cover: 0.5 mm cells, each photo's footprint as a polygon in card mm.
+function mosaicCoverage() {
+  const ms = IM.filter(r => r.state === 'done' && r.mosaic && r.use !== false); if (!ms.length) return null;
+  const [x0, x1, y0, y1] = ms[0].cal.box, st = 0.5, nx = Math.round((x1 - x0) / st), ny = Math.round((y1 - y0) / st), cnt = new Uint8Array(nx * ny);
+  const inside = (poly, x, y) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  for (const r of ms) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (inside(r.foot, x0 + (i + 0.5) * st, y0 + (j + 0.5) * st)) cnt[j * nx + i]++;
+  let cov = 0; for (let k = 0; k < cnt.length; k++) if (cnt[k]) cov++;
+  return { ms, box: [x0, x1, y0, y1], st, nx, ny, cnt, frac: cov / cnt.length };
+}
+function mosaicSvg(m) {
+  const [x0, x1, y0, y1] = m.box, W = x1 - x0, Hh = y1 - y0, pad = 3; let s = `<svg viewBox="${-pad} ${-pad} ${W + 2 * pad} ${Hh + 2 * pad}" style="width:100%;display:block" role="img" aria-label="Coverage of the open area">`;
+  s += `<rect x="0" y="0" width="${W}" height="${Hh}" fill="#e5484d" fill-opacity=".35"/>`;                      // anything left showing red is not covered yet
+  let d = ''; for (let j = 0; j < m.ny; j++) for (let i = 0; i < m.nx; i++) if (m.cnt[j * m.nx + i]) d += `M${i * m.st} ${j * m.st}h${m.st}v${m.st}h${-m.st}z`;
+  s += `<path d="${d}" fill="#2bb673" fill-opacity=".55"/>`;
+  m.ms.forEach(r => { const n = IM.indexOf(r) + 1, pts = r.foot.map(p => `${(p[0] - x0).toFixed(2)},${(p[1] - y0).toFixed(2)}`).join(' '); let cx = 0, cy = 0; for (const p of r.foot) { cx += p[0] - x0; cy += p[1] - y0; } cx /= r.foot.length; cy /= r.foot.length;
+    s += `<polygon points="${pts}" fill="none" stroke="#0f6fae" stroke-width=".35"/><circle cx="${cx}" cy="${cy}" r="2.2" fill="#0f6fae"/><text x="${cx}" y="${cy + 1}" font-size="2.8" text-anchor="middle" fill="#fff" font-weight="700">${n}</text>`; });
+  return s + `<rect x="0" y="0" width="${W}" height="${Hh}" fill="none" stroke="currentColor" stroke-width=".4"/></svg>`;
+}
+function renderMosaic() {
+  const m = mosaicCoverage(), full = m && m.frac >= 0.995;
+  const html = !m ? '' : `<div style="margin-top:10px"><b style="color:var(--${full ? 'good' : 'warn'})">${full ? 'Whole open area covered' : `Open area covered: ${Math.floor(100 * m.frac)} %`}</b> <span class="hint">· ${m.ms.length} close-up${m.ms.length > 1 ? 's' : ''}${full ? '' : ' · red = not photographed yet'}</span>${mosaicSvg(m)}<span class="hint">Card as printed, seen from above. Numbers are the photos in the Photos list.</span></div>`;
+  for (const id of ['#mosaicMap', '#mosaicMap2']) { const el = $(id); if (el) { el.innerHTML = html; el.hidden = !m; } }
+  return m;
+}
 function derive() {
-  const all = [];
+  const all = []; let anyMosaic = false;
   for (const r of IM) { if (r.state !== 'done') continue;
     r.cut = Math.max(+S.min || 0, r.minUm || 0);     // ignore below the user's threshold or what this photo can resolve, whichever is larger
     for (const p of r.res.parts) {
       p.size = S.measure === 'ecd' ? p.ecd : S.measure === 'fmin' ? p.fmin : p.fmax;
       p.vol = S.shape === 'sphere' ? Math.PI / 6 * p.ecd ** 3 : Math.PI / 6 * p.fmax * p.fmin * p.fmin;
       p.status = p.edge ? 'edge' : (p.clump && S.clumps !== false) ? 'clump' : p.size < r.cut ? 'fine' : (S.max > 0 && p.size > S.max) ? 'coarse' : 'ok';
-      p.img = r.name; if (p.status === 'ok' && r.use !== false) all.push(p); }
+      p.img = r.name; }
+    if (r.mosaic) anyMosaic = true;
     // crowding: how much of the sample area is covered, and how much of the particle area sits in clumps that could not be separated
     let aAll = 0, aCl = 0, nCl = 0; for (const p of r.res.parts) { if (p.edge) continue; aAll += p.areaUm2; if (p.clump) { aCl += p.areaUm2; nCl++; } }
     r.nClump = nCl; r.clumpFrac = aAll ? aCl / aAll : 0; r.cover = r.res.coverage || 0; r.crowded = r.cover > 0.25 || r.clumpFrac > 0.2; }
+  if (anyMosaic) dedupe();
+  for (const r of IM) if (r.state === 'done' && r.use !== false) for (const p of r.res.parts) if (p.status === 'ok') all.push(p);
   return all;
 }
 
 /* ---------------- rendering ---------------- */
-function renderAll() { renderImages(); renderResults(); }
+function renderAll() { renderImages(); renderResults(); renderMosaic(); }
 function renderImages() {
   derive();
   const ul = $('#imgList'); $('#imgEmpty').hidden = IM.length > 0;
@@ -122,6 +161,7 @@ function renderImages() {
       badge = `<span class="badge ${lv}">${lv === 'good' ? 'Good' : lv === 'warn' ? 'Check' : 'Too coarse'}</span>`;
       line = `Window ${r.cal.window} · ${r.cal.umPerPx.toFixed(2)} µm/px · ${n} counted · sizes from ${fmt2(r.cut)} µm`;
       if (r.quick) { badge = '<span class="badge busy">Estimate</span>'; line = `${esc(r.cal.kind === 'coin' ? r.refName : 'Card ' + r.cal.window)} · ${r.cal.umPerPx.toFixed(1)} µm/px · ${n} counted · sizes from ${fmt2(r.cut)} µm`; }
+      if (r.mosaic) { const nd = r.res.parts.filter(p => p.status === 'dup').length; line = `Close-up ${i + 1} · ${r.cal.umPerPx.toFixed(2)} µm/px · ${n} counted${nd ? ` · ${nd} already in another photo` : ''} · sizes from ${fmt2(r.cut)} µm`; }
       if (r.nClump && S.clumps !== false) line += ` · ${r.nClump} clump${r.nClump > 1 ? 's' : ''} left out`;
       if (r.crowded) { badge = '<span class="badge warn">Crowded</span>'; line += ` · <b>${Math.round(100 * r.cover)} % covered: spread thinner</b>`; }
       if (r.use === false) line += ' · <b>not in results</b>'; }
@@ -205,14 +245,14 @@ function openViewer(i) {
   if (r.state !== 'done') { if (r.state === 'fail') toast(r.why); return; }
   V.r = r; $('#viewer').hidden = false; $('#vTitle').textContent = r.name;
   const c = r.cal, q = r.q, n = r.res.parts.filter(p => p.status === 'ok').length, ne = r.res.parts.filter(p => p.status === 'edge').length;
-  const lg = `<div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span>${r.nClump && S.clumps !== false ? `<span><i style="background:${OVC.clump}"></i>Clump, left out</span>` : ''}</div>${r.crowded ? `<b style="color:#ffc04d">Crowded: ${Math.round(100 * r.cover)} % of the sample area is covered. Spread a thinner layer (under about 15 %) so particles sit apart.</b>` : ''}`;
+  const lg = `<div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span>${r.mosaic ? `<span><i style="background:${OVC.dup}"></i>Counted in another photo</span>` : ''}${r.nClump && S.clumps !== false ? `<span><i style="background:${OVC.clump}"></i>Clump, left out</span>` : ''}</div>${r.crowded ? `<b style="color:#ffc04d">Crowded: ${Math.round(100 * r.cover)} % of the sample area is covered. Spread a thinner layer (under about 15 %) so particles sit apart.</b>` : ''}`;
   if (r.quick) $('#vInfo').innerHTML = `<b style="color:#8fd3ff">Quick estimate</b> · sizes from ${fmt2(r.minUm)} µm up<br>
    ${c.kind === 'coin' ? `Scale from ${esc(r.refName)} (red outline) · camera tilt ≈ ${c.tiltDeg.toFixed(0)}°${c.tiltDeg > 25 ? ' <b style="color:#ffc04d">– shoot from straighter above</b>' : ''}` : `Reference card ${c.window} · ${c.nDots} dots`} · ${c.umPerPx.toFixed(1)} µm/px · ${c.polarity === 'bright' ? 'light particles on dark' : 'dark particles on light'}<br>
    ${n} counted · ${ne} cut by the edge${r.scaled ? ' · photo downscaled to 16 MP' : ''}${lg}`;
   else $('#vInfo').innerHTML = `<b style="color:${q.level === 'good' ? '#4fd1a5' : q.level === 'warn' ? '#ffc04d' : '#ff6b77'}">${esc(q.msg)}</b><br>
    ${c.polarity === 'bright' ? 'Side-lit (bright on black)' : 'Backlit (dark on white)'} · Window ${c.window} · ${c.umPerPx.toFixed(3)} µm/px · ${c.nDots} dots · fit residual ${c.rmsUm.toFixed(1)} µm · edge blur ≈ ${isFinite(q.blurSigmaPx) ? q.blurSigmaPx.toFixed(1) : '–'} px · est. ±${q.est200pct.toFixed(1)} % at 200 µm<br>
    ${n} counted · ${ne} cut by the window edge${r.scaled ? ' · photo downscaled to 16 MP' : ''}
-   <div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span>${r.nClump && S.clumps !== false ? `<span><i style="background:${OVC.clump}"></i>Clump, left out</span>` : ''}</div>${r.crowded ? `<b style="color:#ffc04d">Crowded: ${Math.round(100 * r.cover)} % of the sample area is covered. Spread a thinner layer (under about 15 %) so particles sit apart.</b>` : ''}`;
+   <div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span>${r.mosaic ? `<span><i style="background:${OVC.dup}"></i>Counted in another photo</span>` : ''}${r.nClump && S.clumps !== false ? `<span><i style="background:${OVC.clump}"></i>Clump, left out</span>` : ''}</div>${r.crowded ? `<b style="color:#ffc04d">Crowded: ${Math.round(100 * r.cover)} % of the sample area is covered. Spread a thinner layer (under about 15 %) so particles sit apart.</b>` : ''}`;
   requestAnimationFrame(() => { fitViewer(); drawViewer(); });
 }
 function fitViewer() { const st = $('#vStage'), p = V.r.prev; V.s = Math.min(st.clientWidth / p.canvas.width, st.clientHeight / p.canvas.height); V.tx = (st.clientWidth - p.canvas.width * V.s) / 2; V.ty = (st.clientHeight - p.canvas.height * V.s) / 2; }
@@ -263,7 +303,7 @@ async function liveTick() {
   const s = Math.min(1, 1100 / Math.max(v.videoWidth, v.videoHeight)), w = Math.round(v.videoWidth * s), h = Math.round(v.videoHeight * s);
   const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(v, 0, 0, w, h);
   const img = x.getImageData(0, 0, w, h);
-  const out = await runWorker({ id: ++uid, kind: 'live', rgba: img.data.buffer, w, h, opts: { pitch: +S.pitch, polarity: S.polarity, quick: quick(), coinDia: (refObj() || {}).d || 0, coinThick: (refObj() || {}).t || 0 } }, [img.data.buffer]);
+  const out = await runWorker({ id: ++uid, kind: 'live', rgba: img.data.buffer, w, h, opts: { pitch: +S.pitch, polarity: S.polarity, mosaic: mosaicOn(), quick: quick(), coinDia: (refObj() || {}).d || 0, coinThick: (refObj() || {}).t || 0 } }, [img.data.buffer]);
   LV.busy = false; if ($('#live').hidden) return;
   const cv = $('#lvCanvas'), vw = cv.clientWidth, vh = cv.clientHeight, dpr = devicePixelRatio || 1; cv.width = vw * dpr; cv.height = vh * dpr;
   const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, vw, vh);
@@ -287,7 +327,7 @@ async function deliver(name, text) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 const fileBase = () => (meta().sample.replace(/[^\w\-]+/g, '_') || 'sample') + '_' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
-function header() { const m = meta(); return [`# Particle Field export`, `# sample,${csvq(m.sample)}`, `# date,${m.date}`, m.geo ? `# location,${m.geo.lat.toFixed(6)},${m.geo.lon.toFixed(6)},±${Math.round(m.geo.acc)} m` : '', quick() ? `# mode,quick estimate (reference: ${refObj() ? refObj().name : 'printed card'}; sizes are approximate)` : '', `# tray pitch mm,${S.pitch}`, `# threshold,${S.thrMode}`, `# height correction mm,${S.height ? Zmm() : 'off'}`, `# size measure,${S.measure}`, `# photos,${usedPhotos().map(r => csvq(r.name)).join(' ')}`, `# ignored below um,${usedPhotos().length ? Math.max(...usedPhotos().map(r => r.cut)).toFixed(0) : S.min} (threshold ${S.min}; smallest measurable ${usedPhotos().length ? Math.max(...usedPhotos().map(r => r.minUm)).toFixed(0) : '-'})`, `# max um,${S.max || 'none'}`].filter(Boolean).join('\n'); }
+function header() { const m = meta(); return [`# Particle Field export`, `# sample,${csvq(m.sample)}`, `# date,${m.date}`, m.geo ? `# location,${m.geo.lat.toFixed(6)},${m.geo.lon.toFixed(6)},±${Math.round(m.geo.acc)} m` : '', usedPhotos().some(r => r.mosaic) ? `# mode,stitched close-ups (overlaps counted once; open area covered ${Math.floor(100 * (mosaicCoverage() || { frac: 0 }).frac)} %)` : '', quick() ? `# mode,quick estimate (reference: ${refObj() ? refObj().name : 'printed card'}; sizes are approximate)` : '', `# tray pitch mm,${S.pitch}`, `# threshold,${S.thrMode}`, `# height correction mm,${S.height ? Zmm() : 'off'}`, `# size measure,${S.measure}`, `# photos,${usedPhotos().map(r => csvq(r.name)).join(' ')}`, `# ignored below um,${usedPhotos().length ? Math.max(...usedPhotos().map(r => r.cut)).toFixed(0) : S.min} (threshold ${S.min}; smallest measurable ${usedPhotos().length ? Math.max(...usedPhotos().map(r => r.minUm)).toFixed(0) : '-'})`, `# max um,${S.max || 'none'}`].filter(Boolean).join('\n'); }
 const csvq = s => '"' + String(s).replace(/"/g, '""') + '"';
 function expParts() {
   derive(); const rows = ['image,id,ecd_um,feret_min_um,feret_max_um,aspect,roundness,status,um_per_px,window,x_px,y_px'];
@@ -320,16 +360,18 @@ function histCsv() { const a = H.load(); if (!a.length) { toast('History is empt
 /* ---------------- wiring ---------------- */
 const HINTS = {
   precise: 'Spread particles thinly in window <b>L</b> (phone macro) or <b>S</b> (clip-on lens) so few touch. Light the stand from the back or side port. Lay the phone on the deck with the lens over the window, tap the tray to focus, then shoot. Every photo calibrates itself from the dots, so take as many as you need for a good count — 500+ particles gives stable D10/D50/D90.',
+  mosaic: 'For finer detail than one photo of the whole card. Use an <b>XL-M card</b> (gaps in its outer row of dots). Sprinkle a thin layer in the open area and do not disturb it between shots. Take <b>four close-ups, one over each corner</b>, each showing that corner of the dotted frame out to its outer row, overlapping the next by about a quarter. The map below fills in green as the open area is covered; particles in the overlaps are counted once.',
   card: 'No stand needed. Lay the card flat in even light: <b>white side for dark particles, black side for light ones</b>. Sprinkle a thin layer inside the dotted frame so few particles touch. Hold the phone straight above, close enough that the frame fills most of the picture but every dot is visible, tap to focus, shoot. Shade the card rather than use flash.',
   coin: 'No card needed. Spread the particles thinly on a plain, evenly lit surface that contrasts with them (white paper for dark particles). Lay the reference flat beside them, touching nothing and whole in the picture. Shoot from straight above. Everything in the photo except the reference is measured, so keep paper edges, shadows and clutter out of the frame.'
 };
 function syncMode() {
   const q = quick(), ro = refObj();
   $$('#modeSeg button').forEach(x => x.setAttribute('aria-pressed', x.dataset.m === S.mode ? 'true' : 'false'));
-  $('#quickBox').hidden = !q; $('#refDiaWrap').hidden = !(q && S.ref === 'custom'); $('#btnCards').hidden = !(q && S.ref === 'card');
-  $('#capTitle').textContent = q ? 'Photograph the sample' : 'Photograph the tray';
-  $('#capHint').innerHTML = HINTS[!q ? 'precise' : ro ? 'coin' : 'card'];
-  $('#standCard').hidden = q;
+  const mo = mosaicOn();
+  $('#quickBox').hidden = !(q || mo); $('#refPick').hidden = !q; $('#refDiaWrap').hidden = !(q && S.ref === 'custom'); $('#btnCards').hidden = !(mo || (q && S.ref === 'card'));
+  $('#capTitle').textContent = q || mo ? 'Photograph the sample' : 'Photograph the tray';
+  $('#capHint').innerHTML = HINTS[mo ? 'mosaic' : !q ? 'precise' : ro ? 'coin' : 'card'];
+  $('#standCard').hidden = q || mo;
 }
 function bindSettings() {
   const map = [['#sPitch', 'pitch', true], ['#sMeasure', 'measure'], ['#sMin', 'min', true], ['#sMax', 'max', true], ['#sPol', 'polarity'], ['#sBright', 'bright', true], ['#sThr', 'thrMode'], ['#sThrV', 'thr', true], ['#sBins', 'bins'], ['#sShape', 'shape'], ['#sStillW', 'stillW', true], ['#standH', 'standH'], ['#customZ', 'customZ', true]];
