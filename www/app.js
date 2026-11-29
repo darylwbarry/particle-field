@@ -1,7 +1,7 @@
 /* Particle Field — mobile UI. Measurement lives in core.js (runs in worker.js). */
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const VERSION = '1.6.0', BUILD = '2026-11-28';              // keep in step with the cache name in sw.js
+const VERSION = '1.7.0', BUILD = '2026-11-28';              // keep in step with the cache name in sw.js
 const MAXPIX = 16.0e6;               // iOS canvas limit is 16.7 MP; 48 MP photos are downscaled 2x (≈ their real resolution)
 const OVC = { ok: '#35e0c2', fine: '#ffb020', coarse: '#be96ff', edge: '#80929a', clump: '#ff5a7a', dup: '#5d6b73' };
 
@@ -433,6 +433,10 @@ function init() {
   $('#useAll').onclick = () => { IM.forEach(r => r.use = true); renderAll(); };
   $('#useNone').onclick = () => { IM.forEach(r => r.use = false); renderAll(); };
   $('#rMin').addEventListener('change', () => { S.min = Math.max(0, +$('#rMin').value || 0); $('#sMin').value = S.min; saveS(); renderAll(); });
+  const guideTopic = () => mosaicOn() ? 'stitch' : !quick() ? 'precise' : refObj() ? 'coin' : 'quick';
+  $('#btnGuide').onclick = () => window.PFGuide.open(IM.length ? undefined : 'start');
+  $('#btnHow').onclick = () => window.PFGuide.open(guideTopic());
+  $('#cardsHow').onclick = () => { $('#cards').hidden = true; window.PFGuide.open('cards'); };
   $('#btnAbout').onclick = openAbout; $('#btnAbout2').onclick = openAbout;
   $('#aboutClose').onclick = () => $('#about').hidden = true;
   $('#about').addEventListener('click', e => { if (e.target.id === 'about') $('#about').hidden = true; });
