@@ -1,5 +1,5 @@
 // Offline cache for field use.
-const C = 'pf-1.7.0';
+const C = 'pf-1.7.1';
 const FILES = ['./', 'index.html', 'app.js', 'core.js', 'guide.js', 'worker.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'reference_cards.pdf', 'reference_cards.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== C).map(x => caches.delete(x)))).then(() => self.clients.claim())));

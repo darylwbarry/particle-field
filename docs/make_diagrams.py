@@ -264,7 +264,7 @@ def d_phone():
     d.leader(U(88) - 5 * k, V(55) + 5 * k, U(42), V(84)); d.text(U(8), V(90), "lens (underneath)", 12.5, INK)
     d.text(U(100), V(0) + 20, "FRONT (drawer side)", 12, MUTE, "middle", "700")
     d.text(60, 84, "Slide the phone until the lens you are using sits where the L (or S) groove crosses the centre groove.", 13.5, INK)
-    d.text(60, 102, "Clip-on lens: Camera at 1×. Pro phones: macro mode. It need not be exact; the app finds the window.", 12.5, MUTE)
+    d.text(60, 102, "Clip-on lens: Camera at 1×. Phones with macro: macro mode. It need not be exact; the app finds the window.", 12.5, MUTE)
     d.save("step5_place_phone")
 
 

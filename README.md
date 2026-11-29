@@ -53,14 +53,14 @@ with reference particles (section 6) before you rely on the numbers.
 
 | Setup | Typical scale (estimate) | Window | Verdict |
 |---|---|---|---|
-| **iPhone 14 Plus + clip-on 10–15× macro lens** (the reference setup) | 3–6 µm/px | **S** (6 × 4 mm) | meets spec comfortably |
-| Any phone + clip-on 10–15× macro lens ($10–25) | 2–6 µm/px | **S** | meets spec; fewer particles per photo, so take more photos |
-| iPhone 13 Pro / 14 Pro (auto macro, ultra-wide at ~2 cm), similar Androids | ~10–13 µm/px | **L** (18 × 12 mm) | borderline: 200 µm ≈ 15–20 px; usually amber, needs sharp focus |
-| Main camera at closest focus (iPhone 14 / 14 Plus ≈ 10–15 cm; 14 Pro ≈ 20 cm) | 35–70 µm/px | L | **does not** meet 5 % at 200 µm; OK for particles > ~1 mm |
+| **Any phone + clip-on 10–15× macro lens** ($10–25) over the main camera | 2–6 µm/px | **S** (6 × 4 mm) | meets spec comfortably; fewer particles per photo, so take more photos |
+| **Phone with a built-in macro mode** (autofocus ultra-wide at ~2 cm): iPhone 13 Pro and later Pro models, iPhone 16 / 16 Plus, iPhone 17; Android flagships such as Pixel Pro and Galaxy S Ultra | ~10–13 µm/px | **L** (18 × 12 mm) | borderline: 200 µm ≈ 15–20 px; usually amber, needs sharp focus |
+| Main camera at closest focus, no macro mode (about 10–25 cm depending on the phone) | 35–70 µm/px | L | **does not** meet 5 % at 200 µm; OK for particles > ~1 mm |
+| Separate 2 MP or 5 MP "macro" camera (many mid-range Androids) | 15–30 µm/px | L | too coarse at 200 µm; use a clip-on lens over the main camera instead |
 
-The iPhone 14 and 14 Plus have **no macro mode**. Their ultra-wide camera is fixed-focus, so on those phones
-the 200 µm spec needs a clip-on lens. These scales are estimates from the camera specs. Your
-phone's real numbers come from the app's **Align camera** live view.
+Not sure which row is yours? [Section 3a](#3a-setting-up-your-phone) lists iPhone models and explains how to check
+an Android phone. These scales are estimates from camera specs; your phone's real numbers come from the app's
+**Align camera** live view and from the badge on each photo.
 
 The **Align camera** live view shows the field width, a predicted µm/px and sharpness before you shoot.
 
@@ -103,30 +103,88 @@ Optional: 4 × 10 mm silicone bumper feet (recesses are in the base), and a clip
 4. Phone screen-up on the deck, camera over the aperture. The engraved lines **L** and **S** mark the two window centres.
 
 Phone-back-to-tray distances: no spacer 21 mm, +10 → 31, +20 → 41, +10+20 → 51, +20+20 → 61.
-Typical starting points: clip-on lens **no spacer**; iPhone Pro macro **no spacer** (its ultra-wide focuses down to about 20 mm). Then fine-tune with the live view.
+Typical starting points: clip-on lens **no spacer**; phone macro mode **no spacer** (these cameras focus down to about 20 mm). Then fine-tune with the live view.
 
 ---
 
-## 3a. Setting up an iPhone 14 Plus with a clip-on macro lens
+## 3a. Setting up your phone
+
+There are two ways to get enough resolution. Pick by phone:
+
+| Your phone | Use |
+|---|---|
+| Has a built-in macro mode (lists below) | **Route A**, window L. No extra hardware, but borderline at 200 µm. Add a clip-on lens (route B) if photos keep coming out *Check* |
+| Anything else | **Route B**, clip-on lens, window S |
+| Any phone, material mostly > 1 mm | Main camera, window L, no lens, with enough spacers to focus |
+
+**iPhone**
+
+| Model | Built-in macro | Route |
+|---|---|---|
+| 13 Pro, 14 Pro, 15 Pro, 16 Pro, 17 Pro, 18 Pro (and their Pro Max versions) | yes | A, or B for the best result |
+| 16, 16 Plus, 17 | yes | A, or B for the best result |
+| 14, 14 Plus, 15, 15 Plus and earlier non-Pro models | no (the ultra-wide is fixed-focus) | B |
+| 16e, 17e, Air, SE | no (single rear camera) | B |
+
+**Android.** Models vary too much to list, so check yours: open the Camera, move to about 3 cm from small print
+and see whether it stays sharp (many phones show a flower icon or "Macro" when they switch).
+- **Sharp at 2–3 cm using the ultra-wide camera**: route A. This covers most recent flagships, e.g. Google Pixel
+  Pro models since the 7 Pro and Pixel 8 and later (*Macro Focus*), and Samsung Galaxy S Ultra since the S21 Ultra
+  (*Focus enhancer*).
+- **A separate 2 MP or 5 MP macro camera**: it focuses close but has too few pixels. Use route B.
+- **Telephoto macro** (some Oppo, vivo, Xiaomi and OnePlus phones): it usually focuses from 10 cm or more, which
+  is higher than the stand's tallest stack (61 mm). Use route B.
+- **No close focus at all** (most mid-range phones and base Galaxy S models): route B.
+
+### Route A: built-in macro mode (window L)
+
+1. **Stand height: no spacer** (phone back 21 mm above the tray). Lay the phone so the **ultra-wide (0.5×) lens** is
+   over the **L** line. To find which lens that is, switch the Camera to 0.5× and cover the lenses one at a time with a fingertip.
+2. **iPhone:** leave the Camera at **1×** and let it switch to macro by itself when it gets close (a yellow flower
+   icon appears on Pro models if *Settings → Camera → Macro Control* is on; leave the flower lit). Setting **0.5×**
+   by hand does the same thing and stops it switching back.
+3. **Android:** let the Camera switch to macro, or turn it on yourself (Pixel: flower icon; Samsung: *Focus
+   enhancer* icon; others: a *Macro* or *Super macro* mode, sometimes under *More*).
+4. Tap the tray to focus and shoot. Expect about 10–13 µm/px: the photo badge is usually **Check** at 200 µm and
+   **Good** for coarser material. If it never sharpens, add the 10 mm spacer.
+5. A large camera bump tilts the phone on the deck. That's fine; the dot grid corrects tilt in every photo.
+
+### Route B: clip-on macro lens (window S, any phone)
 
 1. **The lens.** Buy a standalone 10–15× clip-on macro lens, not a wide-angle/macro combo. Note its
    working distance (the gap from the front of the lens to the subject, typically 10–15 mm) and how far it sticks out from the phone's back.
-2. **Mount it** over the **main (1×) camera**, the lower of the 14 Plus's two lenses. In the Camera app stay at **1×**,
-   because 0.5× uses the other camera and 2× is just a crop.
-3. **Stand height.** Start with **no spacer** (phone back 21 mm above the tray). For the lens to focus, the gap
+2. **Mount it over the main (1×) camera.** To find it, open the Camera at 1× and cover the lenses one at a time with a
+   fingertip; the one that blacks out the picture is the main camera. Take the phone case off if the clip can't sit
+   flat, and centre the lens until the picture has no dark corners.
+3. **Stop the phone switching cameras.** The clip lens only works on the camera it covers, and phones with a macro mode
+   try to switch to the ultra-wide when something is close.
+   - **iPhone with macro** (see the table): turn on *Settings → Camera → Macro Control*, then tap the flower icon
+     in the Camera so it is **off**. Stay at **1×**.
+   - **iPhone without macro** (14, 14 Plus, 15, 15 Plus, 16e, 17e, Air): just stay at **1×**. 0.5× uses the other
+     camera (where there is one) and 2× is only a crop.
+   - **Android:** stay at **1×** and turn off automatic macro (Pixel: tap the flower icon off; Samsung: tap the
+     *Focus enhancer* icon off; others: look for *Auto macro* in the Camera settings).
+4. **Stand height.** Start with **no spacer** (phone back 21 mm above the tray). For the lens to focus, the gap
    from the lens front to the tray must equal its working distance: 21 mm − lens protrusion ≈ working distance.
    - If it's sharp only *above* the tray, the lens needs more distance: add the 10 mm spacer.
    - If it needs to be *closer* than the stand allows, lower the deck. In `cad/stand.py`, reduce `MATE_TO_TRAY`
      (e.g. from 16 to 10 mm), run `python3 cad/stand.py` and reprint `base_lid`. The app's **Stand height** setting
      should then be the new phone-to-tray distance.
-4. **Line it up** over window **S**: lay the phone so the clip lens sits in the deck opening on the engraved **S**
+5. **Line it up** over window **S**: lay the phone so the clip lens sits in the deck opening on the engraved **S**
    line. Open **Align camera** and slide the phone until window S is found, the scale shows "resolution OK" and
    sharpness reads "sharp".
-5. **Shoot.** Use **Take photo**, tap window S to focus, and keep the phone still. Window S is small (6 × 4 mm), so plan
+6. **Shoot.** Use **Take photo**, tap window S to focus, and keep the phone still. Window S is small (6 × 4 mm), so plan
    on 10–30 photos of fresh sub-samples to reach 500+ particles.
-6. **Particle size limit:** in window S, particles above ~1.5 mm are often cut by the window edge and dropped.
+7. **Particle size limit:** in window S, particles above ~1.5 mm are often cut by the window edge and dropped.
    For coarse material (mostly > 1 mm), shoot window **L** without the clip lens using the main camera.
    At that scale it's fine for > 1 mm particles.
+
+### If the live view and the photo disagree
+
+**Align camera** uses the browser's camera stream, and on phones with several rear cameras the browser may pick a
+different lens from the one the Camera uses for the photo. If the live view can't find the window or reads much
+coarser than expected, skip it and judge by the badge on a test photo instead. If **Take photo** won't stay on the
+lens you want, shoot with the phone's own Camera app and bring the pictures in with **Import photos**.
 
 ## 4. Step-by-step use
 
@@ -142,7 +200,7 @@ Divide by 30 and enter it in **Settings → Tray dot pitch**. Every size the app
 ![Exploded front view of the stand](docs/img/step1_assemble.svg)
 
 Base body on a flat surface, lid onto its four pegs, then the deck. Add spacers only if the camera can't focus
-without them (step 6 tells you). Start with **no spacer** for a clip-on lens or iPhone Pro macro mode.
+without them (step 6 tells you). Start with **no spacer** for a clip-on lens or phone macro mode.
 In the app's **Capture** tab, set **Stand height** to match what you stacked.
 
 ### Step 2. Pull the drawer out and spread the sample
@@ -168,7 +226,7 @@ through the tray, so particles appear as dark silhouettes on a bright background
 ![Top view of the deck with the phone in place](docs/img/step5_place_phone.svg)
 
 Screen up, with the lens you are using over the point where the **L** (or **S**) groove crosses the centre groove.
-With a clip-on lens, keep the Camera at **1×**. It doesn't have to be exact; the app finds the window itself.
+With a clip-on lens, keep the Camera at **1×**; with built-in macro, let the phone switch to macro mode ([section 3a](#3a-setting-up-your-phone)). It doesn't have to be exact; the app finds the window itself.
 
 ### Step 6. Check alignment, resolution and focus
 ![The app's Align camera screen and what its messages mean](docs/img/step6_align.svg)
