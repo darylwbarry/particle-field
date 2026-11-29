@@ -163,6 +163,7 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
         <p class="hint" id="minInfo" style="margin:0 0 8px"></p>
         <div class="row" style="align-items:center"><label for="rMin" style="flex:1;font-weight:600">Ignore particles smaller than (µm)</label><input id="rMin" type="number" inputmode="decimal" step="any" min="0" style="width:110px"></div>
         <p class="hint" id="minEffect" style="margin:8px 0 0"></p>
+        <p class="hint" id="crowdInfo" style="margin:8px 0 0" hidden></p>
       </div>
     </div>
     <div class="card"><h2 id="histTitle">Size distribution</h2><div id="hist"></div></div>
@@ -221,6 +222,7 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
     <select id="sThr"><option value="half">50 % of backlight (opaque particles, recommended)</option><option value="otsu">Automatic (Otsu) – translucent particles</option><option value="manual">Manual</option></select>
     <div id="sThrManualWrap" hidden><label class="f" for="sThrV">Manual threshold (fraction of backlight)</label><input id="sThrV" type="number" step="0.01" min="0.05" max="0.95" value="0.5"></div>
     <label class="check"><input type="checkbox" id="sSplit" checked> Split touching particles</label>
+    <label class="check"><input type="checkbox" id="sClumps" checked> Leave out clumps that cannot be separated</label>
     <label class="check"><input type="checkbox" id="sHeight" checked> Correct for particle height above tray</label>
     <label class="f" for="sBins">Size classes</label>
     <select id="sBins"><option value="2">√2 series (half-octave)</option><option value="4">⁴√2 series (quarter-octave)</option><option value="1">2× series (octave)</option><option value="lin">Linear</option></select>

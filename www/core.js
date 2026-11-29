@@ -557,7 +557,7 @@ function polyMask(poly, x0, y0, w, h, f) { // mask over a crop whose pixel (X,Y)
  * opts: thrMode 'half'|'otsu'|'manual', thr (0..1), open (px), split (bool), splitDepthUm, band (px), maxSizeUm, heightZmm (0 = off), maxPix
  */
 function measureParticles(g, w, h, cal, opts = {}) {
-  const o = Object.assign({ thrMode: 'half', thr: 0.5, open: 1, split: true, splitDepthUm: 20, band: 3, maxSizeUm: 2500, heightZmm: 0, maxPix: 6e6, brightThr: 0.15 }, opts);
+  const o = Object.assign({ thrMode: 'half', thr: 0.5, open: 1, split: true, splitDepthUm: 14, clumpSolidity: 0.86, band: 3, maxSizeUm: 2500, heightZmm: 0, maxPix: 6e6, brightThr: 0.15 }, opts);
   const bright = cal.polarity === 'bright';
   if (bright) g = invertAbout(g, cal.whiteRef);
   const poly = roiPolygon(cal);
@@ -587,8 +587,15 @@ function measureParticles(g, w, h, cal, opts = {}) {
   else if (o.thrMode === 'half') T = 0.5;
   else if (o.thrMode === 'otsu') { const H2 = new Uint32Array(256); let c = 0; for (let i = 0; i < n; i++) if (inR[i]) { let k = Math.round(r[i] * 200); if (k < 0) k = 0; if (k > 255) k = 255; H2[k]++; c++; } T = otsu(H2, c) / 200; }
   let m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = r[i] < T ? 1 : 0;
+  if (bright) {   // The low threshold keeps dim particles but also the glow around bright ones, which bridges neighbours. Within blur reach
+    //            of something bright, a pixel under half that brightness is glow, not particle: drop it so touching particles come apart.
+    const sg = isFinite(cal.edgeWidthPx) ? Math.min(6, cal.edgeWidthPx / 2.56) / f : 1, R = Math.max(2, Math.ceil(2 * sg) + 1);
+    const v = new Float32Array(n); for (let i = 0; i < n; i++) v[i] = 1 - r[i];
+    const lm = extFilter(v, cw, ch, R, true); for (let i = 0; i < n; i++) if (m[i] && v[i] < (o.localFrac ?? 0.5) * lm[i]) m[i] = 0;
+  }
   const op = Math.round(o.open / f); if (op > 0) m = morph(morph(m, cw, ch, op, true), cw, ch, op, false);
   m = fillHoles(m, cw, ch);
+  let covN = 0, roiN = 0; for (let i = 0; i < n; i++) if (inR[i]) { roiN++; if (m[i]) covN++; }   // share of the sample area covered by particles
   const LB = o.split ? watershed(m, cw, ch, Math.max(1, o.splitDepthUm / umpx)) : labelCC(m, cw, ch);
   const lab = LB.lab, nl = LB.n;
   // per-label stats
@@ -634,15 +641,18 @@ function measureParticles(g, w, h, cal, opts = {}) {
     const ci = Math.round(SY[L] / A[L]) * cw + Math.round(SX[L] / A[L]); if (!inR[ci] && edge[L]) continue; // e.g. calibration dots
     const J = jacDet(cal, cx, cy) * f * f;              // mm^2 per crop pixel at this particle
     const areaMM = Math.max(sub[L], 0.25) * J, pxmm = Math.sqrt(J);
-    const hullPx = convexHull(bpts[L]).map(p => toOrig(p[0], p[1]));
+    const hull0 = convexHull(bpts[L]); let ha = 0; for (let k = 0; k < hull0.length; k++) { const p = hull0[k], q2 = hull0[(k + 1) % hull0.length]; ha += p[0] * q2[1] - q2[0] * p[1]; }
+    const per = hull0.reduce((s2, p, k) => s2 + Math.hypot(p[0] - hull0[(k + 1) % hull0.length][0], p[1] - hull0[(k + 1) % hull0.length][1]), 0);
+    const solid = Math.min(1, A[L] / (Math.abs(ha) / 2 + per / 2 + 1));   // area / convex-hull area (hull through pixel centres, so add half a pixel all round)
+    const hullPx = hull0.map(p => toOrig(p[0], p[1]));
     const hullMM = hullPx.map(p => toPlane(cal, p[0], p[1]));
     const [fmx, fmn] = ferets(hullMM, pxmm);
     let ecd = 2000 * Math.sqrt(areaMM / Math.PI), fmax = fmx * 1000, fmin = fmn * 1000;
     if (Zum) { const k = 1 / (1 + ecd / (2 * Zum)); ecd *= k; fmax *= k; fmin *= k; }
     parts.push({ id: parts.length + 1, ecd, fmax, fmin, areaUm2: areaMM * 1e6, binAreaUm2: A[L] * J * 1e6, cx, cy, edge: !!edge[L],
-      aspect: fmin / fmax, round: Math.min(1, 4 * areaMM * 1e6 / (Math.PI * fmax * fmax)), opaque: rfg[L] < 0.6, hull: hullPx.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]) });
+      aspect: fmin / fmax, round: Math.min(1, 4 * areaMM * 1e6 / (Math.PI * fmax * fmax)), opaque: rfg[L] < 0.6, solid, clump: solid < o.clumpSolidity && A[L] >= 40, hull: hullPx.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]) });
   }
-  return { parts, roiPoly: poly, crop: [bx0, by0, cw0, ch0], f, thr: T, bgNorm: norm, umPerPx: cal.umPerPx };
+  return { parts, coverage: roiN ? covN / roiN : 0, roiPoly: poly, crop: [bx0, by0, cw0, ch0], f, thr: T, bgNorm: norm, umPerPx: cal.umPerPx };
 }
 
 /** Quality verdict for 200 µm particles. */
