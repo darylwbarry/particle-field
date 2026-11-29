@@ -450,24 +450,76 @@ function calibrateCoin(g, w, h, opts = {}) {
   const smp = []; for (let i = 0; i < n; i += 7) smp.push(d.g[i]); smp.sort((a, b) => a - b);
   const med = smp[smp.length >> 1], whiteRef = whiteLevel(smp);
   const want = opts.polarity || 'auto', polarity = want === 'auto' ? (med < 0.4 * whiteRef ? 'bright' : 'dark') : want;
-  // the coin is the largest compact, roughly elliptical blob that differs from the surface
-  let best = null;
-  for (const inv of [false, true]) {
-    const G = inv ? invertAbout(d.g, whiteRef) : d.g, bg = background(G, d.w, d.h, Math.round(0.3 * Math.max(d.w, d.h)));
-    let m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = G[i] < 0.8 * bg[i] ? 1 : 0;
-    m = fillHoles(morph(morph(m, d.w, d.h, 2, false), d.w, d.h, 2, true), d.w, d.h);
-    const { lab, n: nl } = labelCC(m, d.w, d.h);
+  // 1) Candidates: compact, roughly elliptical blobs from several segmentations. A real coin is embossed and shiny, with parts
+  //    darker and parts brighter than the surface and a shadow beside it, so no single threshold outlines it. The edge map does
+  //    (its rim is a closed strong edge whatever the face looks like), and the thresholds cover plain discs.
+  const W = d.w, Hh = d.h, sm = boxBlur(d.g, W, Hh, 1), bg0 = background(d.g, W, Hh, Math.round(0.3 * Math.max(W, Hh)));
+  const cands = [];
+  const collect = (m0, cr = 2) => {
+    const m = morph(morph(fillHoles(morph(morph(m0, W, Hh, cr, false), W, Hh, cr, true), W, Hh), W, Hh, cr + 1, true), W, Hh, cr + 1, false);   // close, fill, open
+    const { lab, n: nl } = labelCC(m, W, Hh);
     const A = new Float64Array(nl + 1), SX = new Float64Array(nl + 1), SY = new Float64Array(nl + 1), XX = new Float64Array(nl + 1), YY = new Float64Array(nl + 1), XY = new Float64Array(nl + 1), edge = new Uint8Array(nl + 1);
-    for (let y = 0; y < d.h; y++) for (let x = 0; x < d.w; x++) { const L = lab[y * d.w + x]; if (!L) continue; A[L]++; SX[L] += x; SY[L] += y; XX[L] += x * x; YY[L] += y * y; XY[L] += x * y; if (x === 0 || y === 0 || x === d.w - 1 || y === d.h - 1) edge[L] = 1; }
-    for (let L = 1; L <= nl; L++) { if (edge[L] || A[L] < 0.002 * n) continue;
+    for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { const L = lab[y * W + x]; if (!L) continue; A[L]++; SX[L] += x; SY[L] += y; XX[L] += x * x; YY[L] += y * y; XY[L] += x * y; if (x === 0 || y === 0 || x === W - 1 || y === Hh - 1) edge[L] = 1; }
+    for (let L = 1; L <= nl; L++) { if (edge[L] || A[L] < 0.002 * n || A[L] > 0.6 * n) continue;
       const cx = SX[L] / A[L], cy = SY[L] / A[L], sxx = XX[L] / A[L] - cx * cx, syy = YY[L] / A[L] - cy * cy, sxy = XY[L] / A[L] - cx * cy;
       const tr = sxx + syy, df = Math.sqrt(Math.max(0, (sxx - syy) * (sxx - syy) / 4 + sxy * sxy)), l1 = tr / 2 + df, l2 = tr / 2 - df;
       const a = 2 * Math.sqrt(l1), b = 2 * Math.sqrt(Math.max(l2, 1e-9)), fill = A[L] / (Math.PI * a * b);
-      if (fill < 0.93 || fill > 1.05 || b / a < 0.6) continue;
-      if (!best || A[L] > best.A) best = { A: A[L], cx, cy, a, b, th: 0.5 * Math.atan2(2 * sxy, sxx - syy) };
+      if (fill < 0.8 || fill > 1.08 || b / a < 0.5) continue;
+      if (!cands.some(c => Math.hypot(c.cx - cx, c.cy - cy) < 0.15 * a && Math.abs(c.a / a - 1) < 0.15)) cands.push({ A: A[L], cx, cy, a, b, th: 0.5 * Math.atan2(2 * sxy, sxx - syy) });
     }
+  };
+  { const m = new Uint8Array(n);   // edge map: relative gradient
+    const m2 = new Uint8Array(n), md = new Float32Array(n);   // ... and "differs from the local surface either way" (surface level = local median-ish blur)
+    for (let y = 1; y < Hh - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x, gx = sm[i + 1] - sm[i - 1], gy = sm[i + W] - sm[i - W], gm = Math.hypot(gx, gy), ref = Math.max(bg0[i], 0.04 * whiteRef); if (gm > 0.1 * ref) m[i] = 1; if (gm > 0.045 * ref) m2[i] = 1; }
+    collect(m); collect(m2, 4);
+    const loc = boxBlur(d.g, W, Hh, Math.round(0.12 * Math.max(W, Hh)));
+    for (const t of [0.12, 0.25]) { const m3 = new Uint8Array(n); for (let i = 0; i < n; i++) m3[i] = Math.abs(d.g[i] - loc[i]) > t * Math.max(loc[i], 0.04 * whiteRef) ? 1 : 0; collect(m3, 5); } }
+  for (const inv of [false, true]) {
+    const G = inv ? invertAbout(d.g, whiteRef) : d.g, bg = inv ? background(G, W, Hh, Math.round(0.3 * Math.max(W, Hh))) : bg0;
+    for (const t of [0.85, 0.65]) { const m = new Uint8Array(n); for (let i = 0; i < n; i++) m[i] = G[i] < t * bg[i] ? 1 : 0; collect(m); }
   }
-  if (!best) return { ok: false, why: 'No coin found. Lay the whole coin flat beside the sample, on a plain surface, fully inside the picture.' };
+  // 2) Refine each candidate on its rim: along 180 rays take the outermost strong edge (so a soft shadow outside and relief
+  //    inside are ignored), then fit an ellipse robustly. The candidate with the most complete rim wins; ties go to the larger.
+  const at = (x, y) => { const xi = Math.floor(x), yi = Math.floor(y); if (xi < 0 || yi < 0 || xi >= W - 1 || yi >= Hh - 1) return NaN; const fx = x - xi, fy = y - yi, i = yi * W + xi; return (sm[i] * (1 - fx) + sm[i + 1] * fx) * (1 - fy) + (sm[i + W] * (1 - fx) + sm[i + W + 1] * fx) * fy; };
+  const radius = (e, c, s) => { const u = c * Math.cos(e.th) + s * Math.sin(e.th), v = -c * Math.sin(e.th) + s * Math.cos(e.th); return 1 / Math.sqrt(u * u / (e.a * e.a) + v * v / (e.b * e.b)); };
+  const NR = 180; let best = null; if (opts.debug) console.log("cands", cands.map(c => [c.cx | 0, c.cy | 0, c.a | 0, c.b | 0]));
+  cands.sort((p, q) => q.A - p.A);
+  for (const c0 of cands.slice(0, 8)) {
+    let e = c0, inl = 0, ok = true;
+    for (let pass = 0; pass < 3 && ok; pass++) {
+      const pts = [], tol0 = pass ? 0.06 : 0.16;
+      for (let k = 0; k < NR; k++) { const t = 2 * Math.PI * k / NR, c = Math.cos(t), s = Math.sin(t), rp = radius(e, c, s);
+        const lo = rp * (1 - tol0), hi = rp * (1 + tol0), ns = Math.max(4, Math.round((hi - lo) / 0.5)); let gmax = 0; const gs = new Float32Array(ns + 1);
+        for (let q = 0; q <= ns; q++) { const r = lo + (hi - lo) * q / ns, v1 = at(e.cx + c * (r + 1.5), e.cy + s * (r + 1.5)), v0 = at(e.cx + c * (r - 1.5), e.cy + s * (r - 1.5)); const gq = Math.abs(v1 - v0); gs[q] = gq > 0 ? gq : 0; if (gs[q] > gmax) gmax = gs[q]; }
+        if (!(gmax > 0.06 * Math.max(bg0[Math.min(Hh - 1, Math.max(0, Math.round(e.cy))) * W + Math.min(W - 1, Math.max(0, Math.round(e.cx)))], 0.04 * whiteRef))) continue;
+        let q = ns; while (q > 0 && !(gs[q] >= 0.5 * gmax && gs[q] >= gs[q - 1] && (q === ns || gs[q] >= gs[q + 1]))) q--;   // outermost strong local maximum
+        if (q <= 0 || q >= ns) continue;
+        const den = gs[q - 1] - 2 * gs[q] + gs[q + 1], off = den < 0 ? 0.5 * (gs[q - 1] - gs[q + 1]) / den : 0, r = lo + (hi - lo) * (q + off) / ns;
+        pts.push([e.cx + c * r, e.cy + s * r]); }
+      if (pts.length < 0.45 * NR) { ok = false; break; }
+      let use = pts, fit = null;
+      for (let it = 0; it < 4; it++) {
+        const sc = e.a, M = Array.from({ length: 5 }, () => new Array(5).fill(0)), rhs = new Array(5).fill(0);
+        for (const p of use) { const x = (p[0] - e.cx) / sc, y = (p[1] - e.cy) / sc, row = [x * x, x * y, y * y, x, y]; for (let r = 0; r < 5; r++) { rhs[r] += row[r]; for (let q = 0; q < 5; q++) M[r][q] += row[r] * row[q]; } }
+        const z = solve(M, rhs); if (!z) { fit = null; break; }
+        const [qa, qb, qc, qd, qe] = z, det = 4 * qa * qc - qb * qb; if (!(det > 0)) { fit = null; break; }
+        const x0 = (qb * qe - 2 * qc * qd) / det, y0 = (qb * qd - 2 * qa * qe) / det, kk = 1 + qa * x0 * x0 + qb * x0 * y0 + qc * y0 * y0;
+        const tr = qa + qc, df = Math.sqrt((qa - qc) * (qa - qc) + qb * qb), l1 = (tr - df) / 2 / kk, l2 = (tr + df) / 2 / kk; if (!(l1 > 0)) { fit = null; break; }
+        fit = { cx: e.cx + x0 * sc, cy: e.cy + y0 * sc, a: sc / Math.sqrt(l1), b: sc / Math.sqrt(l2), th: 0.5 * Math.atan2(qb, qa - qc) + Math.PI / 2 };
+        const res = pts.map(p => { const dx = p[0] - fit.cx, dy = p[1] - fit.cy, r = Math.hypot(dx, dy); return r - radius(fit, dx / r, dy / r); });
+        const tol = Math.max(1, 3 * 1.48 * median(res.map(Math.abs)));
+        use = pts.filter((p, i) => Math.abs(res[i]) < tol); inl = pts.filter((p, i) => Math.abs(res[i]) < Math.max(1.5, 0.012 * fit.a)).length;
+        if (use.length < 0.4 * NR) { fit = null; break; }
+      }
+      if (!fit || fit.b / fit.a < 0.5 || Math.abs(fit.a / c0.a - 1) > 0.3 || Math.hypot(fit.cx - c0.cx, fit.cy - c0.cy) > 0.3 * c0.a) { ok = false; break; }
+      e = fit;
+    }
+    if (opts.debug) console.log("refined", ok, inl, e.a | 0, e.b | 0);
+    if (!ok || inl < 0.6 * NR) continue;
+    const score = inl / NR;
+    if (!best || score > best.score + 0.1 || (score > best.score - 0.1 && e.a > best.a * 1.1)) best = { ...e, score };
+  }
+  if (!best) return { ok: false, why: 'No coin found. Lay the whole coin flat beside the sample on a plain surface, fully inside the picture and not touching anything. Avoid hard shadows across it.' };
   const cx = (best.cx + 0.5) * f - 0.5, cy = (best.cy + 0.5) * f - 0.5, a = best.a * f, b = best.b * f, th = best.th;
   // The outline seen is the coin's top rim, T above the surface, so it looks slightly large. Camera distance is
   // estimated from the field of view (phone main cameras and their macro crops see about 1.25 x distance across the long side).
@@ -478,7 +530,7 @@ function calibrateCoin(g, w, h, opts = {}) {
   const mg = Math.round(0.02 * Math.min(w, h));
   const cal = { ok: true, kind: 'coin', w, h, H, Hi: inv3(H), k1: 0, pitch: 2, nDots: 1, rmsUm: 0, window: 'coin', polarity, whiteRef,
     edgeWidthPx: NaN, dotCoreRatio: NaN, umPerPx: mmPerPx * 1000 * Math.sqrt(a / b), tiltDeg: Math.acos(Math.min(1, b / a)) * 180 / Math.PI, camDistMm: Z,
-    coin: { cx, cy, a, b, th }, exclude: { cx, cy, a: a * 1.12 + 6, b: b * 1.12 + 6, th },
+    coin: { cx, cy, a, b, th }, rimFrac: best.score, exclude: { cx, cy, a: a * 1.2 + 6, b: b * 1.2 + 6, th },
     roiImg: [[mg, mg], [w - mg, mg], [w - mg, h - mg], [mg, h - mg]], roi: [0, 0, 0, 0] };
   return cal;
 }

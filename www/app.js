@@ -1,7 +1,7 @@
 /* Particle Field — mobile UI. Measurement lives in core.js (runs in worker.js). */
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const VERSION = '1.3.1', BUILD = '2026-11-28';              // keep in step with the cache name in sw.js
+const VERSION = '1.4.0', BUILD = '2026-11-28';              // keep in step with the cache name in sw.js
 const MAXPIX = 16.0e6;               // iOS canvas limit is 16.7 MP; 48 MP photos are downscaled 2x (≈ their real resolution)
 const OVC = { ok: '#35e0c2', fine: '#ffb020', coarse: '#be96ff', edge: '#80929a' };
 
@@ -18,7 +18,7 @@ function refObj() {                  // the round reference object for quick est
   if (S.ref === 'custom') return +S.refDia > 0 ? { name: `${+S.refDia} mm round object`, d: +S.refDia, t: 0 } : { name: 'round object', d: 0, t: 0 };
   return window.PF.COINS[S.ref] || null;
 }
-const analysisKey = () => JSON.stringify([S.pitch, S.thrMode, S.thr, S.split, S.height, Zmm(), S.polarity, S.bright, S.mode, S.ref, S.refDia]);
+const analysisKey = () => JSON.stringify([S.pitch, S.thrMode, S.thr, S.split, S.height, Zmm(), S.polarity, S.bright]);
 
 /* ---------------- state ---------------- */
 const IM = [];            // { id, name, file, thumb, state:'queued'|'busy'|'done'|'fail', why, cal, res, q, prev, key }
@@ -65,14 +65,15 @@ async function pump() {
     const d = await decode(r.file);
     if (!r.thumb) r.thumb = thumbOf(d.canvas);
     const img = d.canvas.getContext('2d').getImageData(0, 0, d.w, d.h);
-    const q = quick(), ro = refObj();
-    if (q && S.ref === 'custom' && !(ro.d > 0)) throw new Error('enter the diameter of the reference object first');
+    // a photo keeps the mode and reference it was taken with, so switching mode later does not disturb earlier photos
+    if (!r.cfg) { const ro0 = refObj(); if (quick() && S.ref === 'custom' && !(ro0.d > 0)) throw new Error('enter the diameter of the reference object first'); r.cfg = { q: quick(), ro: ro0 }; }
+    const q = r.cfg.q, ro = r.cfg.ro;
     const opts = { pitch: +S.pitch, polarity: S.polarity, brightThr: (+S.bright || 15) / 100, thrMode: S.thrMode, thr: +S.thr, split: S.split, heightZmm: !q && S.height ? Zmm() : 0, maxSizeUm: S.max > 0 ? Math.max(+S.max, 500) : q ? 5000 : 2500,
       quick: q, coinDia: ro ? ro.d : 0, coinThick: ro ? ro.t : 0 };
     const key = analysisKey();
     const out = await runWorker({ id: ++uid, rgba: img.data.buffer, w: d.w, h: d.h, opts }, [img.data.buffer]);
     if (!IM.includes(r)) { busy = false; pump(); return; }
-    if (out.ok) { Object.assign(r, { state: 'done', cal: out.cal, res: out.res, q: out.q, key, why: '', quick: q, refName: ro ? ro.name : 'Reference card', minUm: q ? QUICK_MIN_PX * out.cal.umPerPx * (out.res.f || 1) : 0 }); r.prev = previewOf(d.canvas, out.res); r.scaled = d.scaled; }
+    if (out.ok) { Object.assign(r, { state: 'done', cal: out.cal, res: out.res, q: out.q, key, why: '', quick: q, refName: ro ? ro.name : 'Reference card', minUm: QUICK_MIN_PX * out.cal.umPerPx * (out.res.f || 1) }); r.prev = previewOf(d.canvas, out.res); r.scaled = d.scaled; }
     else Object.assign(r, { state: 'fail', why: out.why, key });
   } catch (e) { Object.assign(r, { state: 'fail', why: /diameter/.test(e.message || '') ? 'Quick estimate: ' + e.message + '.' : 'Could not open this photo (' + (e.message || e) + '). Try JPEG.' }); }
   busy = false; renderAll(); pump();
@@ -87,14 +88,16 @@ function addFiles(files) {
 function reanalyse() { const k = analysisKey(); let n = 0; for (const r of IM) if (r.key !== k && r.state !== 'busy') { r.state = 'queued'; n++; } if (n) { toast(`Re-analysing ${n} photo${n > 1 ? 's' : ''}…`); pump(); } else renderAll(); }
 
 /* ---------------- derived results ---------------- */
+const usedPhotos = () => IM.filter(r => r.state === 'done' && r.use !== false);   // photos that feed the Results tab
 function derive() {
   const all = [];
   for (const r of IM) { if (r.state !== 'done') continue;
+    r.cut = Math.max(+S.min || 0, r.minUm || 0);     // ignore below the user's threshold or what this photo can resolve, whichever is larger
     for (const p of r.res.parts) {
       p.size = S.measure === 'ecd' ? p.ecd : S.measure === 'fmin' ? p.fmin : p.fmax;
       p.vol = S.shape === 'sphere' ? Math.PI / 6 * p.ecd ** 3 : Math.PI / 6 * p.fmax * p.fmin * p.fmin;
-      p.status = p.edge ? 'edge' : p.size < (r.quick ? r.minUm : S.min) ? 'fine' : (S.max > 0 && p.size > S.max) ? 'coarse' : 'ok';
-      p.img = r.name; if (p.status === 'ok') all.push(p); } }
+      p.status = p.edge ? 'edge' : p.size < r.cut ? 'fine' : (S.max > 0 && p.size > S.max) ? 'coarse' : 'ok';
+      p.img = r.name; if (p.status === 'ok' && r.use !== false) all.push(p); } }
   return all;
 }
 
@@ -114,26 +117,41 @@ function renderImages() {
     else if (r.state === 'fail') { badge = '<span class="badge bad">No result</span>'; line = esc(r.why); }
     else { const q = r.q, lv = q.level, n = r.res.parts.filter(p => p.status === 'ok').length;
       badge = `<span class="badge ${lv}">${lv === 'good' ? 'Good' : lv === 'warn' ? 'Check' : 'Too coarse'}</span>`;
-      line = `Window ${r.cal.window} · ${r.cal.umPerPx.toFixed(2)} µm/px · ${n} counted`;
-      if (r.quick) { badge = '<span class="badge busy">Estimate</span>'; line = `${esc(r.cal.kind === 'coin' ? r.refName : 'Card ' + r.cal.window)} · ${r.cal.umPerPx.toFixed(1)} µm/px · ${n} counted · sizes from ${fmt2(r.minUm)} µm`; } }
+      line = `Window ${r.cal.window} · ${r.cal.umPerPx.toFixed(2)} µm/px · ${n} counted · sizes from ${fmt2(r.cut)} µm`;
+      if (r.quick) { badge = '<span class="badge busy">Estimate</span>'; line = `${esc(r.cal.kind === 'coin' ? r.refName : 'Card ' + r.cal.window)} · ${r.cal.umPerPx.toFixed(1)} µm/px · ${n} counted · sizes from ${fmt2(r.cut)} µm`; }
+      if (r.use === false) line += ' · <b>not in results</b>'; }
     return `<li data-i="${i}">${r.thumb ? `<img src="${r.thumb}" alt="">` : '<img alt="">'}<div class="meta"><b>${esc(r.name)}</b><span class="hint">${line}</span></div>${badge}<button class="btn sm" data-rm="${i}" type="button" aria-label="Remove">✕</button></li>`;
   }).join('');
 }
 function renderResults() {
   const all = derive(), mass = S.basis === 'mass';
-  $('#resN').textContent = all.length ? `${all.length.toLocaleString()} particles · ${IM.filter(r => r.state === 'done').length} photos` : '';
+  const doneAll = IM.filter(r => r.state === 'done'), done = usedPhotos();
+  $('#resN').textContent = doneAll.length ? `${all.length.toLocaleString()} particles · ${done.length} of ${doneAll.length} photo${doneAll.length > 1 ? 's' : ''}` : '';
+  // which photos these results are for, each with its own count and median, and a tick box to leave it out
+  $('#resPhotosCard').hidden = !doneAll.length;
+  $('#resPhotosTitle').textContent = !doneAll.length ? '' : done.length === doneAll.length ? (doneAll.length > 1 ? `Results for all ${doneAll.length} photos` : 'Results for this photo') : `Results for ${done.length} of ${doneAll.length} photos`;
+  $('#resPhotosBtns').hidden = doneAll.length < 2;
+  $('#resPhotos').innerHTML = IM.map((r, i) => { if (r.state !== 'done') return '';
+    const sz = r.res.parts.filter(p => p.status === 'ok').map(p => p.size).sort((x, y) => x - y), md = sz.length ? sz[sz.length >> 1] : NaN;
+    return `<li><label><input type="checkbox" data-use="${i}" ${r.use !== false ? 'checked' : ''}>${r.thumb ? `<img src="${r.thumb}" alt="">` : ''}<span class="meta"><b>${esc(r.name)}</b><span class="hint">${sz.length} counted${sz.length ? ` · median ${r.quick ? '≈ ' + fmt2(md) : fmt(md)} µm` : ''} · sizes from ${fmt2(r.cut)} µm</span></span></label><button class="btn sm" data-view="${i}" type="button">View</button></li>`; }).join('');
+  // smallest measurable size and the ignore threshold
+  $('#sizeLimits').hidden = !done.length;
+  if (done.length) { const worst = done.reduce((w, r) => r.minUm > w.minUm ? r : w), nFine = done.reduce((s, r) => s + r.res.parts.filter(p => p.status === 'fine').length, 0), cut = Math.max(...done.map(r => r.cut));
+    $('#minInfo').innerHTML = `Smallest measurable size: <b>${fmt2(worst.minUm)} µm</b> (${QUICK_MIN_PX} pixels across at ${(worst.minUm / QUICK_MIN_PX).toFixed(1)} µm per pixel${done.length > 1 ? ', coarsest selected photo' : ''}). Sizes are most reliable above about ${fmt2(worst.minUm * 20 / QUICK_MIN_PX)} µm (20 pixels). Move closer, or use the stand and tray, to measure smaller particles.`;
+    if (document.activeElement !== $('#rMin')) $('#rMin').value = S.min;
+    $('#minEffect').innerHTML = `Now ignoring everything under <b>${fmt2(cut)} µm</b>${cut > (+S.min || 0) ? ' (your threshold is below what these photos can measure, so the measurable limit applies)' : ''} · ${nFine.toLocaleString()} detected particle${nFine === 1 ? '' : 's'} ignored as too small.`; }
   const ms = all.map(p => p.vol), st = core().stats(all.map(p => p.size), ms, S.bins);
   window._st = st;
   const tiles = $('#tiles');
-  if (!st) { tiles.innerHTML = '<div class="empty" style="grid-column:1/-1">Results appear here once a photo is analysed.</div>'; $('#hist').innerHTML = $('#cum').innerHTML = ''; $('#classTable').innerHTML = ''; $('#accLine').textContent = ''; renderHistory(); return; }
+  if (!st) { tiles.innerHTML = `<div class="empty" style="grid-column:1/-1">${doneAll.length && !done.length ? 'No photos selected. Tick at least one photo above.' : doneAll.length ? 'No particles counted in the selected photos.' : 'Results appear here once a photo is analysed.'}</div>`; $('#hist').innerHTML = $('#cum').innerHTML = ''; $('#classTable').innerHTML = ''; $('#accLine').textContent = ''; renderHistory(); return; }
   const b = mass ? st.mass : st.number;
-  const qs = IM.filter(r => r.state === 'done' && r.quick), isQ = qs.length > 0;
+  const qs = done.filter(r => r.quick), isQ = qs.length > 0;
   const T = (k, v, u = 'µm') => `<div class="tile"><div class="k">${k}</div><div class="v">${isQ && u === 'µm' ? '≈ ' + fmt2(v) : fmt(v)}</div><div class="u">${u}</div></div>`;
   tiles.innerHTML = T('D10', b.d10) + T('D50', b.d50) + T('D90', b.d90) + T('Span', b.span, '(D90−D10)/D50') + T(mass ? 'D[4,3]' : 'Mean', mass ? st.d43 : st.number.mean) + T('D[3,2]', st.d32);
-  const done = IM.filter(r => r.state === 'done'), um = done.map(r => r.cal.umPerPx).sort((a, b) => a - b), est = done.map(r => r.q.est200pct).sort((a, b) => a - b);
+  const um = done.map(r => r.cal.umPerPx).sort((a, b) => a - b), est = done.map(r => r.q.est200pct).sort((a, b) => a - b);
   const worst = done.reduce((w, r) => r.q.level === 'bad' ? 'bad' : r.q.level === 'warn' && w !== 'bad' ? 'warn' : w, 'good');
   if (isQ) { const eff = qs.map(r => r.minUm / QUICK_MIN_PX).sort((a, b) => a - b), e = eff[eff.length >> 1], coin = qs.some(r => r.cal.kind === 'coin');
-    const err = Math.hypot(50 * e / b.d50, coin ? 3 : 1.5), mn = Math.max(...qs.map(r => r.minUm));
+    const err = Math.hypot(50 * e / b.d50, coin ? 3 : 1.5), mn = Math.max(...qs.map(r => r.cut));
     $('#accLine').innerHTML = `<b>Quick estimate</b> · scale ${um[0].toFixed(1)}–${um[um.length - 1].toFixed(1)} µm/px · typical error ≈ ±${err < 10 ? err.toFixed(0) : Number(err.toPrecision(1))} % at D50 · nothing under ${fmt2(mn)} µm is sized, so fines are missing from these numbers`; }
   else $('#accLine').innerHTML = `Scale ${um[0].toFixed(2)}–${um[um.length - 1].toFixed(2)} µm/px · expected single-particle error at 200 µm ≈ ±${est[est.length >> 1].toFixed(1)} %` + (worst !== 'good' ? ` · <b style="color:var(--${worst})">some photos need checking (Photos tab)</b>` : '');
   $('#histTitle').textContent = `Share of ${mass ? 'volume' : 'count'} per size class (${S.measure === 'ecd' ? 'ECD' : S.measure === 'fmin' ? 'Feret min' : 'Feret max'})`;
@@ -179,14 +197,14 @@ function openViewer(i) {
   if (r.state !== 'done') { if (r.state === 'fail') toast(r.why); return; }
   V.r = r; $('#viewer').hidden = false; $('#vTitle').textContent = r.name;
   const c = r.cal, q = r.q, n = r.res.parts.filter(p => p.status === 'ok').length, ne = r.res.parts.filter(p => p.status === 'edge').length;
-  const lg = `<div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>${r.quick ? 'Too small to size' : 'Below min'}</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span></div>`;
+  const lg = `<div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span></div>`;
   if (r.quick) $('#vInfo').innerHTML = `<b style="color:#8fd3ff">Quick estimate</b> · sizes from ${fmt2(r.minUm)} µm up<br>
    ${c.kind === 'coin' ? `Scale from ${esc(r.refName)} (red outline) · camera tilt ≈ ${c.tiltDeg.toFixed(0)}°${c.tiltDeg > 25 ? ' <b style="color:#ffc04d">– shoot from straighter above</b>' : ''}` : `Reference card ${c.window} · ${c.nDots} dots`} · ${c.umPerPx.toFixed(1)} µm/px · ${c.polarity === 'bright' ? 'light particles on dark' : 'dark particles on light'}<br>
    ${n} counted · ${ne} cut by the edge${r.scaled ? ' · photo downscaled to 16 MP' : ''}${lg}`;
   else $('#vInfo').innerHTML = `<b style="color:${q.level === 'good' ? '#4fd1a5' : q.level === 'warn' ? '#ffc04d' : '#ff6b77'}">${esc(q.msg)}</b><br>
    ${c.polarity === 'bright' ? 'Side-lit (bright on black)' : 'Backlit (dark on white)'} · Window ${c.window} · ${c.umPerPx.toFixed(3)} µm/px · ${c.nDots} dots · fit residual ${c.rmsUm.toFixed(1)} µm · edge blur ≈ ${isFinite(q.blurSigmaPx) ? q.blurSigmaPx.toFixed(1) : '–'} px · est. ±${q.est200pct.toFixed(1)} % at 200 µm<br>
    ${n} counted · ${ne} cut by the window edge${r.scaled ? ' · photo downscaled to 16 MP' : ''}
-   <div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Below min</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span></div>`;
+   <div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span></div>`;
   requestAnimationFrame(() => { fitViewer(); drawViewer(); });
 }
 function fitViewer() { const st = $('#vStage'), p = V.r.prev; V.s = Math.min(st.clientWidth / p.canvas.width, st.clientHeight / p.canvas.height); V.tx = (st.clientWidth - p.canvas.width * V.s) / 2; V.ty = (st.clientHeight - p.canvas.height * V.s) / 2; }
@@ -261,11 +279,11 @@ async function deliver(name, text) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 const fileBase = () => (meta().sample.replace(/[^\w\-]+/g, '_') || 'sample') + '_' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
-function header() { const m = meta(); return [`# Particle Field export`, `# sample,${csvq(m.sample)}`, `# date,${m.date}`, m.geo ? `# location,${m.geo.lat.toFixed(6)},${m.geo.lon.toFixed(6)},±${Math.round(m.geo.acc)} m` : '', quick() ? `# mode,quick estimate (reference: ${refObj() ? refObj().name : 'printed card'}; sizes are approximate)` : '', `# tray pitch mm,${S.pitch}`, `# threshold,${S.thrMode}`, `# height correction mm,${S.height ? Zmm() : 'off'}`, `# size measure,${S.measure}`, `# min/max um,${S.min},${S.max || 'none'}`].filter(Boolean).join('\n'); }
+function header() { const m = meta(); return [`# Particle Field export`, `# sample,${csvq(m.sample)}`, `# date,${m.date}`, m.geo ? `# location,${m.geo.lat.toFixed(6)},${m.geo.lon.toFixed(6)},±${Math.round(m.geo.acc)} m` : '', quick() ? `# mode,quick estimate (reference: ${refObj() ? refObj().name : 'printed card'}; sizes are approximate)` : '', `# tray pitch mm,${S.pitch}`, `# threshold,${S.thrMode}`, `# height correction mm,${S.height ? Zmm() : 'off'}`, `# size measure,${S.measure}`, `# photos,${usedPhotos().map(r => csvq(r.name)).join(' ')}`, `# ignored below um,${usedPhotos().length ? Math.max(...usedPhotos().map(r => r.cut)).toFixed(0) : S.min} (threshold ${S.min}; smallest measurable ${usedPhotos().length ? Math.max(...usedPhotos().map(r => r.minUm)).toFixed(0) : '-'})`, `# max um,${S.max || 'none'}`].filter(Boolean).join('\n'); }
 const csvq = s => '"' + String(s).replace(/"/g, '""') + '"';
 function expParts() {
   derive(); const rows = ['image,id,ecd_um,feret_min_um,feret_max_um,aspect,roundness,status,um_per_px,window,x_px,y_px'];
-  for (const r of IM) if (r.state === 'done') for (const p of r.res.parts) rows.push([csvq(r.name), p.id, p.ecd.toFixed(2), p.fmin.toFixed(2), p.fmax.toFixed(2), p.aspect.toFixed(3), p.round.toFixed(3), p.status, r.cal.umPerPx.toFixed(4), r.cal.window, p.cx.toFixed(1), p.cy.toFixed(1)].join(','));
+  for (const r of usedPhotos()) for (const p of r.res.parts) rows.push([csvq(r.name), p.id, p.ecd.toFixed(2), p.fmin.toFixed(2), p.fmax.toFixed(2), p.aspect.toFixed(3), p.round.toFixed(3), p.status, r.cal.umPerPx.toFixed(4), r.cal.window, p.cx.toFixed(1), p.cy.toFixed(1)].join(','));
   if (rows.length < 2) { toast('Nothing to export yet.'); return; }
   deliver(fileBase() + '_particles.csv', header() + '\n' + rows.join('\n'));
 }
@@ -279,7 +297,7 @@ const H = { load() { try { return JSON.parse(localStorage.getItem('pf.history') 
 function saveHistory() {
   const st = window._st; if (!st) { toast('Nothing to save yet.'); return; }
   const m = meta(), a = H.load();
-  a.push({ sample: m.sample, date: m.date, lat: m.geo && m.geo.lat, lon: m.geo && m.geo.lon, n: st.n, photos: IM.filter(r => r.state === 'done').length, measure: S.measure,
+  a.push({ sample: m.sample, date: m.date, lat: m.geo && m.geo.lat, lon: m.geo && m.geo.lon, n: st.n, photos: usedPhotos().length, measure: S.measure,
     n10: st.number.d10, n50: st.number.d50, n90: st.number.d90, v10: st.mass.d10, v50: st.mass.d50, v90: st.mass.d90, d32: st.d32, d43: st.d43 });
   H.save(a); renderHistory(); toast('Saved to history on this device.');
 }
@@ -359,6 +377,11 @@ function init() {
     } catch (e) { toast('Printing is not available here. Use Download PDF.'); } };
   $('#cardsClose').onclick = $('#cardsClose2').onclick = () => $('#cards').hidden = true;
   $('#cards').addEventListener('click', e => { if (e.target.id === 'cards') $('#cards').hidden = true; });
+  $('#resPhotos').addEventListener('change', e => { const i = e.target.dataset.use; if (i == null) return; IM[+i].use = e.target.checked; renderAll(); });
+  $('#resPhotos').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) openViewer(+b.dataset.view); });
+  $('#useAll').onclick = () => { IM.forEach(r => r.use = true); renderAll(); };
+  $('#useNone').onclick = () => { IM.forEach(r => r.use = false); renderAll(); };
+  $('#rMin').addEventListener('change', () => { S.min = Math.max(0, +$('#rMin').value || 0); $('#sMin').value = S.min; saveS(); renderAll(); });
   $('#btnAbout').onclick = openAbout; $('#btnAbout2').onclick = openAbout;
   $('#aboutClose').onclick = () => $('#about').hidden = true;
   $('#about').addEventListener('click', e => { if (e.target.id === 'about') $('#about').hidden = true; });
