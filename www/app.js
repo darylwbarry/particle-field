@@ -1,7 +1,7 @@
 /* Particle Field — mobile UI. Measurement lives in core.js (runs in worker.js). */
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const VERSION = '1.7.1', BUILD = '2026-11-29';              // keep in step with the cache name in sw.js
+const VERSION = '1.8.0', BUILD = '2026-11-29';              // keep in step with the cache name in sw.js
 const MAXPIX = 16.0e6;               // iOS canvas limit is 16.7 MP; 48 MP photos are downscaled 2x (≈ their real resolution)
 const OVC = { ok: '#35e0c2', fine: '#ffb020', coarse: '#be96ff', edge: '#80929a', clump: '#ff5a7a', dup: '#5d6b73' };
 
@@ -87,6 +87,23 @@ function addFiles(files) {
   for (const f of list) IM.push({ id: ++uid, name: f.name || ('Photo ' + (IM.length + 1)), file: f, state: 'queued' });
   toast(`Analysing ${list.length} photo${list.length > 1 ? 's' : ''}…`);
   renderImages(); pump();
+}
+// Demo photos shipped with the app. Each carries the mode and reference it was made for, like a photo taken in that mode.
+const DEMOS = [
+  { file: 'card_real', short: 'Card demo (real photo)', title: 'Real photo: reference card', text: 'Crushed granules on a printed XL card, hand-held phone. Quick estimate.', cfg: () => ({ q: true, ro: null, mosaic: false }) },
+  { file: 'tray_synthetic', short: 'Tray demo (synthetic)', title: 'Synthetic: stand tray, window L', text: '54 round particles of known size, 100 to 2000 µm, as the stand sees them. Precise mode.', cfg: () => ({ q: false, ro: null, mosaic: false }) },
+  { file: 'coin_synthetic', short: 'Coin demo (synthetic)', title: 'Synthetic: US quarter as reference', text: '48 round particles, 300 to 2000 µm, beside a quarter, camera tilted 12°. Quick estimate.', cfg: () => ({ q: true, ro: window.PF.COINS.us_quarter, mosaic: false }) }
+];
+async function addDemo(d) {
+  const name = d.short;
+  if (IM.some(r => r.name === name)) { toast('That demo photo is already in Photos.'); return; }
+  toast('Loading demo photo…');
+  try {
+    const res = await fetch(`demo/${d.file}.jpg`); if (!res.ok) throw new Error(res.status);
+    const f = new File([await res.blob()], d.file + '.jpg', { type: 'image/jpeg' });
+    IM.push({ id: ++uid, name, file: f, state: 'queued', cfg: d.cfg(), demo: true });
+    toast('Analysing demo photo… see Photos, then Results.'); renderImages(); pump();
+  } catch (e) { toast('Could not load the demo photo. It needs a connection the first time.'); }
 }
 function reanalyse() { const k = analysisKey(); let n = 0; for (const r of IM) if (r.key !== k && r.state !== 'busy') { r.state = 'queued'; n++; } if (n) { toast(`Re-analysing ${n} photo${n > 1 ? 's' : ''}…`); pump(); } else renderAll(); }
 
@@ -436,6 +453,9 @@ function init() {
   const guideTopic = () => mosaicOn() ? 'stitch' : !quick() ? 'precise' : refObj() ? 'coin' : 'quick';
   $('#btnGuide').onclick = () => window.PFGuide.open(IM.length ? undefined : 'start');
   $('#btnHow').onclick = () => window.PFGuide.open(guideTopic());
+  $('#demoList').innerHTML = DEMOS.map((d, i) => `<button class="demo" type="button" data-demo="${i}"><img src="demo/${d.file}_thumb.jpg" alt="" loading="lazy"><div><b>${d.title}</b><span>${d.text}</span></div></button>`).join('');
+  $('#btnDemo').onclick = () => $('#demo').hidden = false; $('#demoClose').onclick = () => $('#demo').hidden = true;
+  $('#demo').addEventListener('click', e => { if (e.target.id === 'demo') { $('#demo').hidden = true; return; } const b = e.target.closest('[data-demo]'); if (b) { $('#demo').hidden = true; addDemo(DEMOS[+b.dataset.demo]); } });
   $('#cardsHow').onclick = () => { $('#cards').hidden = true; window.PFGuide.open('cards'); };
   $('#btnAbout').onclick = openAbout; $('#btnAbout2').onclick = openAbout;
   $('#aboutClose').onclick = () => $('#about').hidden = true;

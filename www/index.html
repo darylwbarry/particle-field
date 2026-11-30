@@ -73,6 +73,9 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
 #live .top{position:absolute;top:calc(var(--safe-t) + 8px);right:10px}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:30;display:flex;align-items:flex-end;justify-content:center}
 .sheet[hidden]{display:none}
+.demo{display:flex;gap:12px;align-items:center;width:100%;text-align:left;appearance:none;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:12px;padding:10px;margin-top:10px;font:inherit}
+.demo img{flex:none;width:96px;height:72px;object-fit:cover;border-radius:8px;background:#fff}
+.demo b{display:block;font-size:15px}.demo span{display:block;font-size:13px;color:var(--mute);line-height:1.35;margin-top:2px}
 .sheet .panel{background:var(--card);width:100%;max-width:760px;max-height:88vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px calc(20px + var(--safe-b))}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + var(--safe-b));background:#222;color:#fff;padding:10px 14px;border-radius:10px;font-size:14px;z-index:40;max-width:92vw}
 .toast[hidden]{display:none}
@@ -120,7 +123,10 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
       <input type="file" id="fileImport" accept="image/*" multiple hidden>
       <button class="btn" id="btnLive" type="button" style="width:100%;margin-top:10px">Align camera (live check)</button>
       <p class="hint" id="capHint" style="margin-top:12px"></p>
-      <button class="btn sm" id="btnHow" type="button">Show me how (animated guide)</button>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <button class="btn sm" id="btnHow" type="button">Show me how (animated guide)</button>
+        <button class="btn sm" id="btnDemo" type="button">Try a demo photo</button>
+      </div>
       <div id="mosaicMap" hidden></div>
     </div>
     <div class="card" id="standCard">
@@ -262,6 +268,14 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
     <a class="btn" id="cardsSave" href="reference_cards.pdf" download="particle_field_reference_cards.pdf" style="display:block;text-align:center;text-decoration:none;margin-top:8px">Download PDF</a>
     <img src="reference_cards.png" alt="Preview of the reference card page" style="width:100%;margin-top:12px;border:1px solid var(--line,#ccd);border-radius:8px;background:#fff">
     <button class="btn" id="cardsClose2" type="button" style="width:100%;margin-top:12px">Back to the app</button>
+  </div>
+</div>
+
+<div class="sheet" id="demo" hidden>
+  <div class="panel">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0;font-size:18px">Demo photos</h2><button class="btn sm" id="demoClose" type="button">Back</button></div>
+    <p class="hint" style="margin-top:10px">No sample to hand? Tap a photo to analyse it and see what the app reports. Each one is measured the way it was taken, whatever mode you have selected. Remove it from <b>Photos</b> before measuring your own sample.</p>
+    <div id="demoList"></div>
   </div>
 </div>
 
