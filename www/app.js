@@ -1,7 +1,7 @@
 /* Particle Field — mobile UI. Measurement lives in core.js (runs in worker.js). */
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const VERSION = '1.8.0', BUILD = '2026-11-29';              // keep in step with the cache name in sw.js
+const VERSION = '1.8.1', BUILD = '2026-11-29';              // keep in step with the cache name in sw.js
 const MAXPIX = 16.0e6;               // iOS canvas limit is 16.7 MP; 48 MP photos are downscaled 2x (≈ their real resolution)
 const OVC = { ok: '#35e0c2', fine: '#ffb020', coarse: '#be96ff', edge: '#80929a', clump: '#ff5a7a', dup: '#5d6b73' };
 
@@ -91,8 +91,8 @@ function addFiles(files) {
 // Demo photos shipped with the app. Each carries the mode and reference it was made for, like a photo taken in that mode.
 const DEMOS = [
   { file: 'card_real', short: 'Card demo (real photo)', title: 'Real photo: reference card', text: 'Crushed granules on a printed XL card, hand-held phone. Quick estimate.', cfg: () => ({ q: true, ro: null, mosaic: false }) },
-  { file: 'tray_synthetic', short: 'Tray demo (synthetic)', title: 'Synthetic: stand tray, window L', text: '54 round particles of known size, 100 to 2000 µm, as the stand sees them. Precise mode.', cfg: () => ({ q: false, ro: null, mosaic: false }) },
-  { file: 'coin_synthetic', short: 'Coin demo (synthetic)', title: 'Synthetic: US quarter as reference', text: '48 round particles, 300 to 2000 µm, beside a quarter, camera tilted 12°. Quick estimate.', cfg: () => ({ q: true, ro: window.PF.COINS.us_quarter, mosaic: false }) }
+  { file: 'tray_synthetic', short: 'Tray demo (synthetic)', title: 'Synthetic: stand tray, window L', text: '90 salt-like crystals of known size, 100 to 1500 µm, backlit as the stand sees them. Precise mode.', cfg: () => ({ q: false, ro: null, mosaic: false }) },
+  { file: 'coin_synthetic', short: 'Coin demo (synthetic)', title: 'Synthetic: US quarter as reference', text: '154 irregular granules, 300 to 2600 µm, sprinkled beside a quarter, camera tilted 12°. Quick estimate.', cfg: () => ({ q: true, ro: window.PF.COINS.us_quarter, mosaic: false }) }
 ];
 async function addDemo(d) {
   const name = d.short;

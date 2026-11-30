@@ -144,7 +144,7 @@ const SC = {
   update: () => scene(`
     <rect x="112" y="12" width="96" height="156" rx="14" fill="#0e1113"/><rect x="118" y="20" width="84" height="140" rx="8" fill="var(--card)"/>
     <rect x="118" y="20" width="84" height="20" rx="8" fill="#0f6fae"/>${label(160, 34, 'About', { fill: '#fff', size: 10, bold: 1 })}
-    ${label(160, 66, 'Version 1.8.0', { size: 10 })}
+    ${label(160, 66, 'Version 1.8.1', { size: 10 })}
     <rect class="g-press" x="128" y="84" width="64" height="22" rx="7" fill="${ACC}" style="transform-origin:160px 95px"/>${label(160, 99, 'Check for update', { fill: '#fff', size: 7.5, bold: 1 })}
     <circle class="g-ripple" cx="160" cy="95" r="14" fill="none" stroke="#ffd400" stroke-width="2.5"/>
     <g class="g-in2">${mark(160, 134, true)}</g>

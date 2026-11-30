@@ -276,9 +276,9 @@ To change a diagram, edit `docs/make_diagrams.py` and run `python3 docs/make_dia
 
 **Capture → Try a demo photo** loads one of three photos shipped with the app (`www/demo/`) and analyses it like
 your own: a real hand-held photo of granules on an XL reference card, a synthetic stand-tray photo (window L,
-54 round particles of known size) and a synthetic photo with a US quarter as the reference. Each is measured in
+90 backlit salt-like crystals) and a synthetic photo of irregular granules with a US quarter as the reference. Each is measured in
 the mode it was made for, whatever mode is selected. Remove them from **Photos** before measuring a real sample.
-The synthetic ones come from `test/synth.js` and `test/synth_coin.js`.
+The synthetic ones are rendered by `test/make_demos.js`, which also checks the measured sizes against the true ones.
 
 ## 4a. Quick estimate (no stand)
 
