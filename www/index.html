@@ -176,7 +176,9 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
         <p class="hint" id="crowdInfo" style="margin:8px 0 0" hidden></p>
       </div>
     </div>
-    <div class="card"><h2 id="histTitle">Size distribution</h2><div id="hist"></div></div>
+    <div class="card"><h2 id="histTitle">Size distribution</h2>
+      <div class="row" style="align-items:center;margin-bottom:6px"><label for="rBins" style="font-weight:600">Size classes</label><select id="rBins" style="flex:1;min-width:0"><option value="2">√2 series (half-octave)</option><option value="4">⁴√2 series (quarter-octave)</option><option value="1">2× series (octave)</option><option value="lin">Linear</option><option value="sieve">US standard sieves (ASTM E11)</option><option value="sieve2">US sieves, common stack (No. 200 to No. 4)</option></select></div>
+      <div id="hist"></div><p class="hint" id="sieveNote" hidden style="margin:8px 0 0"></p></div>
     <div class="card"><h2>Cumulative % finer</h2><div id="cum"></div></div>
     <div class="card"><h2>Size classes</h2><div class="tablewrap"><table id="classTable"></table></div></div>
     <div class="card">
@@ -235,7 +237,7 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
     <label class="check"><input type="checkbox" id="sClumps" checked> Leave out clumps that cannot be separated</label>
     <label class="check"><input type="checkbox" id="sHeight" checked> Correct for particle height above tray</label>
     <label class="f" for="sBins">Size classes</label>
-    <select id="sBins"><option value="2">√2 series (half-octave)</option><option value="4">⁴√2 series (quarter-octave)</option><option value="1">2× series (octave)</option><option value="lin">Linear</option></select>
+    <select id="sBins"><option value="2">√2 series (half-octave)</option><option value="4">⁴√2 series (quarter-octave)</option><option value="1">2× series (octave)</option><option value="lin">Linear</option><option value="sieve">US standard sieves (ASTM E11)</option><option value="sieve2">US sieves, common stack (No. 200 to No. 4)</option></select>
     <label class="f" for="sShape">Volume model (for "By volume")</label>
     <select id="sShape"><option value="sphere">Sphere from ECD</option><option value="ellipsoid">Ellipsoid from Ferets</option></select>
     <label class="f" for="sStillW">Camera photo width for live estimate (px)</label>

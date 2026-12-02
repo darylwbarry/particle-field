@@ -754,7 +754,18 @@ function wpct(x, w, W, p) {
   return x[x.length - 1];
 }
 function nice(v) { const e = Math.floor(Math.log10(v)), f = v / 10 ** e; return (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * 10 ** e; }
+// US standard test sieves (ASTM E11): opening in µm and designation, fine to coarse.
+const SIEVES = [[20, 'No. 635'], [25, 'No. 500'], [32, 'No. 450'], [38, 'No. 400'], [45, 'No. 325'], [53, 'No. 270'], [63, 'No. 230'], [75, 'No. 200'], [90, 'No. 170'], [106, 'No. 140'], [125, 'No. 120'], [150, 'No. 100'],
+  [180, 'No. 80'], [212, 'No. 70'], [250, 'No. 60'], [300, 'No. 50'], [355, 'No. 45'], [425, 'No. 40'], [500, 'No. 35'], [600, 'No. 30'], [710, 'No. 25'], [850, 'No. 20'], [1000, 'No. 18'], [1180, 'No. 16'], [1400, 'No. 14'],
+  [1700, 'No. 12'], [2000, 'No. 10'], [2360, 'No. 8'], [2800, 'No. 7'], [3350, 'No. 6'], [4000, 'No. 5'], [4750, 'No. 4'], [5600, 'No. 3½'], [6300, '1/4 in.'], [8000, '5/16 in.'], [9500, '3/8 in.'], [12500, '1/2 in.']];
+const SIEVE_STACK = [75, 150, 300, 600, 1180, 2360, 4750, 9500];   // the common 2x stack: No. 200, 100, 50, 30, 16, 8, 4 and 3/8 in.
+const sieveName = um => { const s = SIEVES.find(v => Math.abs(v[0] - um) < 1e-6); return s ? s[1] : ''; };
 function makeEdges(min, max, bins) {
+  if (bins === 'sieve' || bins === 'sieve2') {   // class edges are sieve openings; below the finest and above the coarsest sieve the series continues by halving / doubling
+    const all = bins === 'sieve2' ? SIEVE_STACK : SIEVES.map(v => v[0]); let i0 = 0, i1 = all.length - 1;
+    while (i0 < all.length - 1 && all[i0 + 1] <= min) i0++; while (i1 > 0 && all[i1 - 1] > max) i1--;
+    const e = all.slice(i0, Math.max(i1, i0 + 1) + 1); while (e[0] > min) e.unshift(e[0] / 2); while (e[e.length - 1] <= max) e.push(e[e.length - 1] * 2);
+    return e; }
   if (bins === 'lin') { const step = nice(Math.max(max - min, 1e-9) / 18); let a = Math.floor(min / step) * step, b = Math.ceil(max / step) * step; if (b <= a) b = a + step;
     const e = []; for (let v = a; v <= b + step * 1e-6; v += step) e.push(+v.toPrecision(12)); return e; }
   const q = +bins; let k0 = Math.floor(q * Math.log2(min)), k1 = Math.ceil(q * Math.log2(max)); if (k1 <= k0) k1 = k0 + 1;
@@ -770,12 +781,13 @@ function stats(sizes, masses, bins = '2') {
   const st = { n, x, m, M, min: x[0], max: x[n - 1], d32: s3 / s2, d43: s4 / s3, number: pack(one, n, mean, Math.sqrt(v / Math.max(1, n - 1))), mass: pack(m, M, mmean, Math.sqrt(vm / M)) };
   const edges = makeEdges(st.min, st.max, bins), nb = edges.length - 1, cnt = new Array(nb).fill(0), ms = new Array(nb).fill(0);
   for (let i = 0; i < n; i++) { let lo = 0, hi = nb - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (edges[mid] <= x[i]) lo = mid; else hi = mid - 1; } cnt[lo]++; ms[lo] += m[i]; }
+  const sv = bins === 'sieve' || bins === 'sieve2'; st.sieve = sv;
   let cn = 0, cm = 0; st.bins = []; for (let b = 0; b < nb; b++) { cn += cnt[b]; cm += ms[b];
-    st.bins.push({ lo: edges[b], hi: edges[b + 1], cnt: cnt[b], mass: ms[b], np: cnt[b] / n * 100, mp: ms[b] / M * 100, cnp: cn / n * 100, cmp: cm / M * 100 }); }
+    st.bins.push({ loName: sv ? sieveName(edges[b]) : '', hiName: sv ? sieveName(edges[b + 1]) : '', lo: edges[b], hi: edges[b + 1], cnt: cnt[b], mass: ms[b], np: cnt[b] / n * 100, mp: ms[b] / M * 100, cnp: cn / n * 100, cmp: cm / M * 100 }); }
   st.edges = edges; st.log = bins !== 'lin';
   return st;
 }
 
-const API = { LAYOUT, COINS, calibrateCoin, mosaicClass, mosaicLocate, grayLinear, downsample, boxBlur, background, calibrate, measureParticles, quality, stats, toPlane, toImage, roiPolygon, fitH, apply, inv3, mkDist };
+const API = { LAYOUT, COINS, SIEVES, calibrateCoin, mosaicClass, mosaicLocate, grayLinear, downsample, boxBlur, background, calibrate, measureParticles, quality, stats, toPlane, toImage, roiPolygon, fitH, apply, inv3, mkDist };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.PF = API;
 })(typeof self !== 'undefined' ? self : this);

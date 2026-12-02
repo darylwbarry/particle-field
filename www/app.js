@@ -1,7 +1,7 @@
 /* Particle Field — mobile UI. Measurement lives in core.js (runs in worker.js). */
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const VERSION = '1.8.2', BUILD = '2026-12-02';              // keep in step with the cache name in sw.js
+const VERSION = '1.8.3', BUILD = '2026-12-02';              // keep in step with the cache name in sw.js
 const MAXPIX = 16.0e6;               // iOS canvas limit is 16.7 MP; 48 MP photos are downscaled 2x (≈ their real resolution)
 const OVC = { ok: '#35e0c2', fine: '#ffb020', coarse: '#be96ff', edge: '#80929a', clump: '#ff5a7a', dup: '#5d6b73' };
 
@@ -229,15 +229,22 @@ function xticks(st) { const lo = st.edges[0], hi = st.edges[st.edges.length - 1]
   if (st.log) { for (let e = Math.floor(Math.log10(lo)); e <= Math.ceil(Math.log10(hi)); e++) for (const k of [1, 2, 5]) { const v = k * 10 ** e; if (v >= lo * 0.999 && v <= hi * 1.001) out.push(v); } }
   else { const step = (hi - lo) / 5; for (let v = lo; v <= hi + 1e-9; v += step) out.push(+v.toPrecision(3)); }
   return out; }
+// sieve designations under the size axis, wherever there is room for the label
+function sieveTicks(st, X, y) { let s = '', last = -1e9; for (const b of st.bins.concat([{ lo: st.edges[st.edges.length - 1], loName: st.bins[st.bins.length - 1].hiName }])) { const x = X(b.lo); if (!b.loName || x - last < 30) continue; last = x;
+    s += `<line x1="${x}" x2="${x}" y1="${y - 26}" y2="${y - 21}" stroke="var(--mute)"/><text x="${x}" y="${y}" text-anchor="middle" style="font-size:10px">${b.loName.replace('No. ', '#')}</text>`; } return s; }
 function renderHist(st, mass) {
-  const W = 600, H = 240, m = { l: 40, r: 10, t: 10, b: 34 }, X = xmap(st, m.l, W - m.r);
+  const W = 600, H = st.sieve ? 256 : 240, m = { l: 40, r: 10, t: 10, b: st.sieve ? 50 : 34 }, X = xmap(st, m.l, W - m.r);
   const vals = st.bins.map(b => mass ? b.mp : b.np), ymax = Math.max(...vals) * 1.1 || 1, Y = v => H - m.b - v / ymax * (H - m.t - m.b);
   let s = `<svg class="chart" viewBox="0 0 ${W} ${H}">`;
   for (const t of [0, 0.25, 0.5, 0.75, 1]) { const v = ymax * t; s += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 4}" y="${Y(v) + 4}" text-anchor="end">${v.toFixed(0)}%</text>`; }
   st.bins.forEach((b, i) => { const x0 = X(b.lo) + 1, x1 = X(b.hi) - 1; s += `<rect x="${x0}" y="${Y(vals[i])}" width="${Math.max(1, x1 - x0)}" height="${H - m.b - Y(vals[i])}" fill="var(--accent)" rx="2"/>`; });
   for (const t of xticks(st)) s += `<text x="${X(t)}" y="${H - m.b + 16}" text-anchor="middle">${fmt(t)}</text>`;
-  s += `<text x="${(m.l + W - m.r) / 2}" y="${H - 2}" text-anchor="middle">size (µm)</text></svg>`;
+  if (st.sieve) s += sieveTicks(st, X, H - m.b + 30);
+  s += `<text x="${(m.l + W - m.r) / 2}" y="${H - 2}" text-anchor="middle">${st.sieve ? 'sieve opening (µm) and US sieve number' : 'size (µm)'}</text></svg>`;
   $('#hist').innerHTML = s;
+  if (document.activeElement !== $('#rBins')) $('#rBins').value = S.bins;
+  $('#sieveNote').hidden = !st.sieve;
+  $('#sieveNote').innerHTML = st.sieve ? `Classes are US standard sieve openings (ASTM E11). To compare with a sieve analysis, show <b>volume</b> (sieving reports weight) and measure by <b>Feret min</b> (Settings → size measure), the closest image equivalent of the mesh a grain passes.${S.measure === 'fmin' ? '' : ' Currently measuring by ' + (S.measure === 'ecd' ? 'ECD' : 'Feret max') + '.'} Image and sieve sizes still differ by a few percent for irregular grains.` : '';
 }
 function renderCum(st) {
   const W = 600, H = 240, m = { l: 40, r: 10, t: 10, b: 34 }, X = xmap(st, m.l, W - m.r), Y = v => H - m.b - v / 100 * (H - m.t - m.b);
@@ -251,6 +258,8 @@ function renderCum(st) {
   $('#cum').innerHTML = s;
 }
 function renderClassTable(st) {
+  if (st.sieve) { $('#classTable').innerHTML = `<tr><th>Passing</th><th>Retained on</th><th>µm</th><th>Count</th><th>% count</th><th>% vol</th><th>Cum % passing (vol)</th></tr>` +
+    st.bins.map(b => `<tr><td>${b.hiName || fmt(b.hi) + ' µm'}</td><td>${b.loName || fmt(b.lo) + ' µm'}</td><td>${fmt(b.lo)}–${fmt(b.hi)}</td><td>${b.cnt}</td><td>${fpct(b.np)}</td><td>${fpct(b.mp)}</td><td>${fpct(b.cmp)}</td></tr>`).join(''); return; }
   $('#classTable').innerHTML = `<tr><th>Class (µm)</th><th>Count</th><th>% count</th><th>% vol</th><th>Cum % vol</th></tr>` +
     st.bins.map(b => `<tr><td>${fmt(b.lo)}–${fmt(b.hi)}</td><td>${b.cnt}</td><td>${fpct(b.np)}</td><td>${fpct(b.mp)}</td><td>${fpct(b.cmp)}</td></tr>`).join('');
 }
@@ -354,7 +363,7 @@ function expParts() {
 }
 function expClasses() {
   const st = window._st; if (!st) { toast('Nothing to export yet.'); return; }
-  const rows = ['class_lo_um,class_hi_um,count,pct_count,pct_volume,cum_pct_count,cum_pct_volume', ...st.bins.map(b => [b.lo.toFixed(2), b.hi.toFixed(2), b.cnt, b.np.toFixed(3), b.mp.toFixed(3), b.cnp.toFixed(3), b.cmp.toFixed(3)].join(','))];
+  const rows = ['class_lo_um,class_hi_um,' + (st.sieve ? 'retained_on_sieve,passing_sieve,' : '') + 'count,pct_count,pct_volume,cum_pct_count,cum_pct_volume', ...st.bins.map(b => [b.lo.toFixed(2), b.hi.toFixed(2), ...(st.sieve ? [csvq(b.loName), csvq(b.hiName)] : []), b.cnt, b.np.toFixed(3), b.mp.toFixed(3), b.cnp.toFixed(3), b.cmp.toFixed(3)].join(','))];
   const sum = ['', `# n,${st.n}`, `# count basis D10/D50/D90 um,${st.number.d10.toFixed(1)},${st.number.d50.toFixed(1)},${st.number.d90.toFixed(1)}`, `# volume basis D10/D50/D90 um,${st.mass.d10.toFixed(1)},${st.mass.d50.toFixed(1)},${st.mass.d90.toFixed(1)}`, `# D[3,2] um,${st.d32.toFixed(1)}`, `# D[4,3] um,${st.d43.toFixed(1)}`];
   deliver(fileBase() + '_classes.csv', header() + sum.join('\n') + '\n' + rows.join('\n'));
 }
@@ -449,6 +458,7 @@ function init() {
   $('#resPhotos').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) openViewer(+b.dataset.view); });
   $('#useAll').onclick = () => { IM.forEach(r => r.use = true); renderAll(); };
   $('#useNone').onclick = () => { IM.forEach(r => r.use = false); renderAll(); };
+  $('#rBins').addEventListener('change', () => { S.bins = $('#rBins').value; $('#sBins').value = S.bins; saveS(); renderAll(); });
   $('#rMin').addEventListener('change', () => { S.min = Math.max(0, +$('#rMin').value || 0); $('#sMin').value = S.min; saveS(); renderAll(); });
   const guideTopic = () => mosaicOn() ? 'stitch' : !quick() ? 'precise' : refObj() ? 'coin' : 'quick';
   $('#btnGuide').onclick = () => window.PFGuide.open(IM.length ? undefined : 'start');
