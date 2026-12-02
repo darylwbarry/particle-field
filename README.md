@@ -301,6 +301,10 @@ One photo of the whole large card is coarse (about 35 µm per pixel hand-held). 
 
 The gaps in the outer row tell the app where each close-up sits on the card, so every photo is calibrated on its own and placed in card coordinates. A particle seen in two photos is counted once (grey outline in the other photo). The XL-M card also works as an ordinary card in Quick estimate.
 
+## 4c. Ignoring marks on the card or tray
+
+Specks in the paper, printing flaws and stains can be detected as particles. On the Capture tab choose **Photograph the empty grid** and take one photo of the empty card or tray, the same way you photograph samples (same mode, side, distance and light). The app records where the marks are, in millimetres from the centre of the sample area, and in later photos ignores anything of similar size in the same place (blue outline). One record is kept per card side or tray window, on the device, until removed; retake it if the card is reprinted or gets dirty. It is not available with a coin reference.
+
 ## 5. Building the phone apps
 
 The app is plain HTML/JS in `www/`. You can use it three ways:

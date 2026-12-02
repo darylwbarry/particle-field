@@ -1,12 +1,12 @@
 /* Particle Field — mobile UI. Measurement lives in core.js (runs in worker.js). */
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const VERSION = '1.8.3', BUILD = '2026-12-02';              // keep in step with the cache name in sw.js
+const VERSION = '1.8.4', BUILD = '2026-12-02';              // keep in step with the cache name in sw.js
 const MAXPIX = 16.0e6;               // iOS canvas limit is 16.7 MP; 48 MP photos are downscaled 2x (≈ their real resolution)
-const OVC = { ok: '#35e0c2', fine: '#ffb020', coarse: '#be96ff', edge: '#80929a', clump: '#ff5a7a', dup: '#5d6b73' };
+const OVC = { ok: '#35e0c2', fine: '#ffb020', coarse: '#be96ff', edge: '#80929a', clump: '#ff5a7a', dup: '#5d6b73', mark: '#5b8cff' };
 
 /* ---------------- settings ---------------- */
-const DEF = { pitch: 2.0, measure: 'ecd', min: 80, max: 0, thrMode: 'half', thr: 0.5, split: true, height: true, bins: '2', shape: 'sphere', stillW: 4032, standH: '21', customZ: 25, basis: 'number', polarity: 'auto', bright: 15, clumps: true, mode: 'precise', ref: 'card', refDia: 25 };
+const DEF = { pitch: 2.0, measure: 'ecd', min: 80, max: 0, thrMode: 'half', thr: 0.5, split: true, height: true, bins: '2', shape: 'sphere', stillW: 4032, standH: '21', customZ: 25, basis: 'number', polarity: 'auto', bright: 15, clumps: true, blank: true, mode: 'precise', ref: 'card', refDia: 25 };
 let S = Object.assign({}, DEF);
 try { Object.assign(S, JSON.parse(localStorage.getItem('pf.settings') || '{}')); } catch (e) {}
 const saveS = () => { try { localStorage.setItem('pf.settings', JSON.stringify(S)); } catch (e) {} };
@@ -68,6 +68,7 @@ async function pump() {
     const img = d.canvas.getContext('2d').getImageData(0, 0, d.w, d.h);
     // a photo keeps the mode and reference it was taken with, so switching mode later does not disturb earlier photos
     if (!r.cfg) { const ro0 = refObj(); if (quick() && S.ref === 'custom' && !(ro0.d > 0)) throw new Error('enter the diameter of the reference object first'); r.cfg = { q: quick(), ro: ro0, mosaic: mosaicOn() }; }
+    if (r.blank && r.cfg.ro) throw new Error('blankcoin');
     const q = r.cfg.q, ro = r.cfg.ro;
     const opts = { pitch: +S.pitch, polarity: S.polarity, brightThr: (+S.bright || 15) / 100, thrMode: S.thrMode, thr: +S.thr, split: S.split, heightZmm: !q && !r.cfg.mosaic && S.height ? Zmm() : 0, maxSizeUm: S.max > 0 ? Math.max(+S.max, 500) : q ? 5000 : 2500,
       quick: q, mosaic: !!r.cfg.mosaic, coinDia: ro ? ro.d : 0, coinThick: ro ? ro.t : 0 };
@@ -76,15 +77,17 @@ async function pump() {
     if (!IM.includes(r)) { busy = false; pump(); return; }
     if (out.ok) { if (out.cal.kind === 'mosaic') {   // where this close-up sits on the card (mm), and every particle's place there
         const P = window.PF; r.foot = out.res.roiPoly.map(p => P.toPlane(out.cal, p[0], p[1])); for (const p of out.res.parts) { const c = P.toPlane(out.cal, p.cx, p.cy); p.X = c[0]; p.Y = c[1]; } }
-      Object.assign(r, { state: 'done', cal: out.cal, res: out.res, q: out.q, key, why: '', quick: q, mosaic: out.cal.kind === 'mosaic', refName: ro ? ro.name : 'Reference card', minUm: QUICK_MIN_PX * out.cal.umPerPx * (out.res.f || 1) }); r.prev = previewOf(d.canvas, out.res); r.scaled = d.scaled; }
+      Object.assign(r, { state: 'done', cal: out.cal, res: out.res, q: out.q, key, why: '', quick: q, mosaic: out.cal.kind === 'mosaic', refName: ro ? ro.name : 'Reference card', minUm: QUICK_MIN_PX * out.cal.umPerPx * (out.res.f || 1) }); r.prev = previewOf(d.canvas, out.res); r.scaled = d.scaled;
+      r.frame = frameOf(out.cal); if (r.frame) for (const p of out.res.parts) { const c = window.PF.toPlane(out.cal, p.cx, p.cy), uv = r.frame.uv(c[0], c[1]); p.U = uv[0]; p.V = uv[1]; }
+      if (r.blank && r.frame) { r.use = false; storeBlank(r); toast(`Empty grid recorded: ${out.res.parts.length} mark${out.res.parts.length === 1 ? '' : 's'} will be ignored`); } }
     else Object.assign(r, { state: 'fail', why: out.why, key });
-  } catch (e) { Object.assign(r, { state: 'fail', why: /diameter/.test(e.message || '') ? 'Quick estimate: ' + e.message + '.' : 'Could not open this photo (' + (e.message || e) + '). Try JPEG.' }); }
+  } catch (e) { Object.assign(r, { state: 'fail', why: e.message === 'blankcoin' ? 'An empty-grid photo needs the card or tray. Choose the printed card, Stitch close-ups or Precise first.' : /diameter/.test(e.message || '') ? 'Quick estimate: ' + e.message + '.' : 'Could not open this photo (' + (e.message || e) + '). Try JPEG.' }); }
   busy = false; renderAll(); pump();
 }
-function addFiles(files) {
+function addFiles(files, blank) {
   const list = [...files].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|heif|webp|tiff?)$/i.test(f.name));
   if (!list.length) return;
-  for (const f of list) IM.push({ id: ++uid, name: f.name || ('Photo ' + (IM.length + 1)), file: f, state: 'queued' });
+  for (const f of list) IM.push({ id: ++uid, name: f.name || ('Photo ' + (IM.length + 1)), file: f, state: 'queued', blank: !!blank });
   toast(`Analysing ${list.length} photo${list.length > 1 ? 's' : ''}…`);
   renderImages(); pump();
 }
@@ -108,7 +111,46 @@ async function addDemo(d) {
 function reanalyse() { const k = analysisKey(); let n = 0; for (const r of IM) if (r.key !== k && r.state !== 'busy') { r.state = 'queued'; n++; } if (n) { toast(`Re-analysing ${n} photo${n > 1 ? 's' : ''}…`); pump(); } else renderAll(); }
 
 /* ---------------- derived results ---------------- */
-const usedPhotos = () => IM.filter(r => r.state === 'done' && r.use !== false);   // photos that feed the Results tab
+const usedPhotos = () => IM.filter(r => r.state === 'done' && r.use !== false && !r.blank);
+
+/* ---------------- empty-grid photos: known marks to ignore ---------------- */
+// A photo of the empty card or tray records where its blemishes are (specks in the paper, printing flaws). Positions are kept
+// in a frame fixed to the sample window: millimetres from its centre, long side along u. A stitching close-up knows which way
+// round the card is; any other photo may be turned 180 degrees, so both ways are tried when matching.
+let BL = {}; try { BL = JSON.parse(localStorage.getItem('pf.blanks') || '{}') || {}; } catch (e) {}
+const saveBL = () => { try { localStorage.setItem('pf.blanks', JSON.stringify(BL)); } catch (e) {} };
+function frameOf(cal) {
+  if (!cal || cal.kind === 'coin' || !cal.roi) return null;
+  const [x0, x1, y0, y1] = cal.roi, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, hand = cal.H[0] * cal.H[4] - cal.H[1] * cal.H[3] < 0 ? -1 : 1, wide = x1 - x0 >= y1 - y0;
+  const W = Math.max(x1 - x0, y1 - y0), Hh = Math.min(x1 - x0, y1 - y0);
+  return { abs: cal.kind === 'mosaic', key: `${Math.round(W)}x${Math.round(Hh)}|${cal.polarity}`, label: `${Math.round(W)} × ${Math.round(Hh)} mm area, ${cal.polarity === 'bright' ? 'dark' : 'light'} background`,
+    uv: (X, Y) => { const dx = X - cx, dy = (Y - cy) * hand; return wide ? [dx, dy] : [dy, -dx]; } };
+}
+function storeBlank(r) {   // called when an empty-grid photo has been analysed
+  const marks = r.res.parts.map(p => [+p.U.toFixed(3), +p.V.toFixed(3), Math.round(p.ecd)]).slice(0, 4000), old = BL[r.frame.key];
+  if (old && old.abs && r.frame.abs) {   // further close-ups of the same card add to the map
+    const all = old.marks.slice(); for (const m of marks) if (!all.some(q => Math.hypot(q[0] - m[0], q[1] - m[1]) < 0.1)) all.push(m);
+    BL[r.frame.key] = { ...old, marks: all.slice(0, 4000), date: new Date().toISOString().slice(0, 10) }; }
+  else BL[r.frame.key] = { label: r.frame.label, abs: r.frame.abs, marks, date: new Date().toISOString().slice(0, 10) };
+  saveBL(); renderBlanks();
+}
+// Flag particles that sit where the empty grid already had a mark of similar size.
+function applyBlank(r) {
+  r.nMark = 0; const bl = r.frame && S.blank !== false ? BL[r.frame.key] : null; if (!bl || !bl.marks.length) return;
+  const cell = 1, grid = new Map(); for (const m of bl.marks) { const k = Math.floor(m[0] / cell) + ',' + Math.floor(m[1] / cell); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(m); }
+  const res = r.cal.umPerPx * (r.res.f || 1) / 1000;
+  const hit = (u, v, ecd) => { const gx = Math.floor(u / cell), gy = Math.floor(v / cell);
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const m of grid.get((gx + dx) + ',' + (gy + dy)) || []) { const q = ecd / m[2]; if (q > 0.4 && q < 2.5 && Math.hypot(m[0] - u, m[1] - v) < Math.max(0.12, 0.5 * m[2] / 1000, 4 * res)) return true; }
+    return false; };
+  let best = null; for (const s of (bl.abs && r.frame.abs ? [1] : [1, -1])) { const hits = r.res.parts.filter(p => hit(s * p.U, s * p.V, p.ecd)); if (!best || hits.length > best.length) best = hits; }
+  for (const p of best) if (p.status !== 'edge') { p.status = 'mark'; r.nMark++; }
+}
+function renderBlanks() {
+  const keys = Object.keys(BL), el = $('#blankList'); if (!el) return;
+  el.innerHTML = keys.length ? keys.map(k => `<li><span class="meta"><b>${esc(BL[k].label)}</b><span class="hint">${BL[k].marks.length} mark${BL[k].marks.length === 1 ? '' : 's'} recorded · ${esc(BL[k].date)}</span></span><button class="btn sm" data-rmblank="${esc(k)}" type="button">Remove</button></li>`).join('') : '<li class="hint">No empty-grid photo recorded yet.</li>';
+  $('#btnBlank').textContent = keys.length ? `Empty-grid photo (${keys.length} recorded)` : 'Photograph the empty grid (ignore marks)';
+  $('#sBlank').checked = S.blank !== false;
+}   // photos that feed the Results tab
 // Stitched close-ups: a particle seen in two overlapping photos is kept once (from the sharper photo).
 function dedupe() {
   const ms = IM.filter(r => r.state === 'done' && r.mosaic && r.use !== false).sort((p, q) => p.cal.umPerPx - q.cal.umPerPx), cell = 1, grid = new Map();
@@ -150,10 +192,13 @@ function derive() {
       p.size = S.measure === 'ecd' ? p.ecd : S.measure === 'fmin' ? p.fmin : p.fmax;
       p.vol = S.shape === 'sphere' ? Math.PI / 6 * p.ecd ** 3 : Math.PI / 6 * p.fmax * p.fmin * p.fmin;
       p.status = p.edge ? 'edge' : (p.clump && S.clumps !== false) ? 'clump' : p.size < r.cut ? 'fine' : (S.max > 0 && p.size > S.max) ? 'coarse' : 'ok';
+      if (r.blank) p.status = 'mark';
       p.img = r.name; }
+    if (r.blank) { r.nClump = 0; r.clumpFrac = 0; r.cover = 0; r.crowded = false; r.nMark = r.res.parts.length; continue; }
+    applyBlank(r);
     if (r.mosaic) anyMosaic = true;
     // crowding: how much of the sample area is covered, and how much of the particle area sits in clumps that could not be separated
-    let aAll = 0, aCl = 0, nCl = 0; for (const p of r.res.parts) { if (p.edge) continue; aAll += p.areaUm2; if (p.clump) { aCl += p.areaUm2; nCl++; } }
+    let aAll = 0, aCl = 0, nCl = 0; for (const p of r.res.parts) { if (p.edge || p.status === 'mark') continue; aAll += p.areaUm2; if (p.clump) { aCl += p.areaUm2; nCl++; } }
     r.nClump = nCl; r.clumpFrac = aAll ? aCl / aAll : 0; r.cover = r.res.coverage || 0; r.crowded = r.cover > 0.25 || r.clumpFrac > 0.2; }
   if (anyMosaic) dedupe();
   for (const r of IM) if (r.state === 'done' && r.use !== false) for (const p of r.res.parts) if (p.status === 'ok') all.push(p);
@@ -179,6 +224,8 @@ function renderImages() {
       line = `Window ${r.cal.window} · ${r.cal.umPerPx.toFixed(2)} µm/px · ${n} counted · sizes from ${fmt2(r.cut)} µm`;
       if (r.quick) { badge = '<span class="badge busy">Estimate</span>'; line = `${esc(r.cal.kind === 'coin' ? r.refName : 'Card ' + r.cal.window)} · ${r.cal.umPerPx.toFixed(1)} µm/px · ${n} counted · sizes from ${fmt2(r.cut)} µm`; }
       if (r.mosaic) { const nd = r.res.parts.filter(p => p.status === 'dup').length; line = `Close-up ${i + 1} · ${r.cal.umPerPx.toFixed(2)} µm/px · ${n} counted${nd ? ` · ${nd} already in another photo` : ''} · sizes from ${fmt2(r.cut)} µm`; }
+      if (r.blank) { badge = '<span class="badge busy">Empty grid</span>'; line = `${r.res.parts.length} mark${r.res.parts.length === 1 ? '' : 's'} recorded · not part of the results`; }
+      else if (r.nMark) line += ` · ${r.nMark} known mark${r.nMark > 1 ? 's' : ''} ignored`;
       if (r.nClump && S.clumps !== false) line += ` · ${r.nClump} clump${r.nClump > 1 ? 's' : ''} left out`;
       if (r.crowded) { badge = '<span class="badge warn">Crowded</span>'; line += ` · <b>${r.cover > 0.25 ? Math.round(100 * r.cover) + ' % covered' : Math.round(100 * r.clumpFrac) + ' % of the sample is in piles'}: spread thinner</b>`; }
       if (r.use === false) line += ' · <b>not in results</b>'; }
@@ -187,13 +234,13 @@ function renderImages() {
 }
 function renderResults() {
   const all = derive(), mass = S.basis === 'mass';
-  const doneAll = IM.filter(r => r.state === 'done'), done = usedPhotos();
+  const doneAll = IM.filter(r => r.state === 'done' && !r.blank), done = usedPhotos();
   $('#resN').textContent = doneAll.length ? `${all.length.toLocaleString()} particles · ${done.length} of ${doneAll.length} photo${doneAll.length > 1 ? 's' : ''}` : '';
   // which photos these results are for, each with its own count and median, and a tick box to leave it out
   $('#resPhotosCard').hidden = !doneAll.length;
   $('#resPhotosTitle').textContent = !doneAll.length ? '' : done.length === doneAll.length ? (doneAll.length > 1 ? `Results for all ${doneAll.length} photos` : 'Results for this photo') : `Results for ${done.length} of ${doneAll.length} photos`;
   $('#resPhotosBtns').hidden = doneAll.length < 2;
-  $('#resPhotos').innerHTML = IM.map((r, i) => { if (r.state !== 'done') return '';
+  $('#resPhotos').innerHTML = IM.map((r, i) => { if (r.state !== 'done' || r.blank) return '';
     const sz = r.res.parts.filter(p => p.status === 'ok').map(p => p.size).sort((x, y) => x - y), md = sz.length ? sz[sz.length >> 1] : NaN;
     return `<li><label><input type="checkbox" data-use="${i}" ${r.use !== false ? 'checked' : ''}>${r.thumb ? `<img src="${r.thumb}" alt="">` : ''}<span class="meta"><b>${esc(r.name)}</b><span class="hint">${sz.length} counted${sz.length ? ` · median ${r.quick ? '≈ ' + fmt2(md) : fmt(md)} µm` : ''} · sizes from ${fmt2(r.cut)} µm</span></span></label><button class="btn sm" data-view="${i}" type="button">View</button></li>`; }).join('');
   // smallest measurable size and the ignore threshold
@@ -204,6 +251,8 @@ function renderResults() {
     const nCl = S.clumps !== false ? done.reduce((s, r) => s + (r.nClump || 0), 0) : 0, crowd = done.filter(r => r.crowded);
     $('#crowdInfo').hidden = !(nCl || crowd.length);
     $('#crowdInfo').innerHTML = (crowd.length ? `<b style="color:var(--warn)">${crowd.length === done.length ? (done.length > 1 ? 'These photos are' : 'This photo is') : crowd.length + ' of the selected photos are'} crowded</b> (up to ${Math.round(100 * Math.max(...crowd.map(r => r.clumpFrac)))} % of the particle area sits in piles or touching groups, which are left out). Only the grains lying apart are measured, and those may not represent the whole sample. Spread a thinner layer, aiming for under about 15 % covered, and retake. ` : '') + (nCl ? `${nCl.toLocaleString()} clump${nCl > 1 ? 's' : ''} that could not be separated ${nCl > 1 ? 'were' : 'was'} left out (red in the photo view).` : '');
+    const nMk = done.reduce((s, r) => s + (r.nMark || 0), 0);
+    $('#markInfo').hidden = !nMk; $('#markInfo').textContent = nMk ? `${nMk.toLocaleString()} known mark${nMk > 1 ? 's' : ''} on the grid ignored (from the empty-grid photo; blue in the photo view).` : '';
     $('#minEffect').innerHTML = `Now ignoring everything under <b>${fmt2(cut)} µm</b>${cut > (+S.min || 0) ? ' (your threshold is below what these photos can measure, so the measurable limit applies)' : ''} · ${nFine.toLocaleString()} detected particle${nFine === 1 ? '' : 's'} ignored as too small.`; }
   const ms = all.map(p => p.vol), st = core().stats(all.map(p => p.size), ms, S.bins);
   window._st = st;
@@ -271,14 +320,14 @@ function openViewer(i) {
   if (r.state !== 'done') { if (r.state === 'fail') toast(r.why); return; }
   V.r = r; $('#viewer').hidden = false; $('#vTitle').textContent = r.name;
   const c = r.cal, q = r.q, n = r.res.parts.filter(p => p.status === 'ok').length, ne = r.res.parts.filter(p => p.status === 'edge').length;
-  const lg = `<div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span>${r.mosaic ? `<span><i style="background:${OVC.dup}"></i>Counted in another photo</span>` : ''}${r.nClump && S.clumps !== false ? `<span><i style="background:${OVC.clump}"></i>Clump, left out</span>` : ''}</div>${r.crowded ? `<b style="color:#ffc04d">Crowded: ${Math.round(100 * r.clumpFrac)} % of the particle area is in piles or touching groups (red), which are left out. Spread a thinner layer so particles sit apart.</b>` : ''}`;
+  const lg = `<div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span>${r.nMark ? `<span><i style="background:${OVC.mark}"></i>${r.blank ? 'Mark on the empty grid' : 'Known mark, ignored'}</span>` : ''}${r.mosaic ? `<span><i style="background:${OVC.dup}"></i>Counted in another photo</span>` : ''}${r.nClump && S.clumps !== false ? `<span><i style="background:${OVC.clump}"></i>Clump, left out</span>` : ''}</div>${r.crowded ? `<b style="color:#ffc04d">Crowded: ${Math.round(100 * r.clumpFrac)} % of the particle area is in piles or touching groups (red), which are left out. Spread a thinner layer so particles sit apart.</b>` : ''}`;
   if (r.quick) $('#vInfo').innerHTML = `<b style="color:#8fd3ff">Quick estimate</b> · sizes from ${fmt2(r.minUm)} µm up<br>
    ${c.kind === 'coin' ? `Scale from ${esc(r.refName)} (red outline) · camera tilt ≈ ${c.tiltDeg.toFixed(0)}°${c.tiltDeg > 25 ? ' <b style="color:#ffc04d">– shoot from straighter above</b>' : ''}` : `Reference card ${c.window} · ${c.nDots} dots`} · ${c.umPerPx.toFixed(1)} µm/px · ${c.polarity === 'bright' ? 'light particles on dark' : 'dark particles on light'}<br>
    ${n} counted · ${ne} cut by the edge${r.scaled ? ' · photo downscaled to 16 MP' : ''}${lg}`;
   else $('#vInfo').innerHTML = `<b style="color:${q.level === 'good' ? '#4fd1a5' : q.level === 'warn' ? '#ffc04d' : '#ff6b77'}">${esc(q.msg)}</b><br>
    ${c.polarity === 'bright' ? 'Side-lit (bright on black)' : 'Backlit (dark on white)'} · Window ${c.window} · ${c.umPerPx.toFixed(3)} µm/px · ${c.nDots} dots · fit residual ${c.rmsUm.toFixed(1)} µm · edge blur ≈ ${isFinite(q.blurSigmaPx) ? q.blurSigmaPx.toFixed(1) : '–'} px · est. ±${q.est200pct.toFixed(1)} % at 200 µm<br>
    ${n} counted · ${ne} cut by the window edge${r.scaled ? ' · photo downscaled to 16 MP' : ''}
-   <div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span>${r.mosaic ? `<span><i style="background:${OVC.dup}"></i>Counted in another photo</span>` : ''}${r.nClump && S.clumps !== false ? `<span><i style="background:${OVC.clump}"></i>Clump, left out</span>` : ''}</div>${r.crowded ? `<b style="color:#ffc04d">Crowded: ${Math.round(100 * r.clumpFrac)} % of the particle area is in piles or touching groups (red), which are left out. Spread a thinner layer so particles sit apart.</b>` : ''}`;
+   <div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span>${r.nMark ? `<span><i style="background:${OVC.mark}"></i>${r.blank ? 'Mark on the empty grid' : 'Known mark, ignored'}</span>` : ''}${r.mosaic ? `<span><i style="background:${OVC.dup}"></i>Counted in another photo</span>` : ''}${r.nClump && S.clumps !== false ? `<span><i style="background:${OVC.clump}"></i>Clump, left out</span>` : ''}</div>${r.crowded ? `<b style="color:#ffc04d">Crowded: ${Math.round(100 * r.clumpFrac)} % of the particle area is in piles or touching groups (red), which are left out. Spread a thinner layer so particles sit apart.</b>` : ''}`;
   requestAnimationFrame(() => { fitViewer(); drawViewer(); });
 }
 function fitViewer() { const st = $('#vStage'), p = V.r.prev; V.s = Math.min(st.clientWidth / p.canvas.width, st.clientHeight / p.canvas.height); V.tx = (st.clientWidth - p.canvas.width * V.s) / 2; V.ty = (st.clientHeight - p.canvas.height * V.s) / 2; }
@@ -412,8 +461,17 @@ function bindSettings() {
 function init() {
   $$('nav button').forEach(b => b.addEventListener('click', () => { $$('nav button').forEach(x => x.setAttribute('aria-current', x === b ? 'true' : 'false')); for (const t of ['capture', 'images', 'results']) $('#tab-' + t).hidden = t !== b.dataset.tab; if (b.dataset.tab === 'results') renderResults(); window.scrollTo(0, 0); }));
   $('#btnShoot').onclick = () => $('#fileShoot').click(); $('#btnImport').onclick = () => $('#fileImport').click();
-  $('#fileShoot').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
-  $('#fileImport').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  let nextBlank = false;   // the next photo taken or imported is an empty-grid photo
+  $('#fileShoot').onchange = e => { addFiles(e.target.files, nextBlank); nextBlank = false; e.target.value = ''; };
+  $('#fileImport').onchange = e => { addFiles(e.target.files, nextBlank); nextBlank = false; e.target.value = ''; };
+  $('#btnBlank').onclick = () => { renderBlanks(); $('#blank').hidden = false; };
+  $('#blankClose').onclick = () => $('#blank').hidden = true;
+  $('#blank').addEventListener('click', e => { if (e.target.id === 'blank') $('#blank').hidden = true; });
+  $('#blankShoot').onclick = () => { nextBlank = true; $('#blank').hidden = true; $('#fileShoot').click(); };
+  $('#blankImport').onclick = () => { nextBlank = true; $('#blank').hidden = true; $('#fileImport').click(); };
+  $('#blankList').addEventListener('click', e => { const b = e.target.closest('[data-rmblank]'); if (b) { delete BL[b.dataset.rmblank]; saveBL(); renderBlanks(); renderAll(); } });
+  $('#sBlank').addEventListener('change', () => { S.blank = $('#sBlank').checked; saveS(); renderAll(); });
+  renderBlanks();
   $('#imgList').addEventListener('click', e => { const rm = e.target.closest('[data-rm]'); if (rm) { IM.splice(+rm.dataset.rm, 1); renderAll(); return; } const li = e.target.closest('li'); if (li) openViewer(+li.dataset.i); });
   $('#vClose').onclick = () => { $('#viewer').hidden = true; V.r = null; };
   $('#vMode').onclick = () => { V.mode = V.mode === 'outlines' ? 'image' : 'outlines'; $('#vMode').textContent = V.mode === 'outlines' ? 'Outlines' : 'Photo only'; drawViewer(); };

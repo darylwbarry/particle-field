@@ -122,6 +122,7 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
       <input type="file" id="fileShoot" accept="image/*" capture="environment" hidden>
       <input type="file" id="fileImport" accept="image/*" multiple hidden>
       <button class="btn" id="btnLive" type="button" style="width:100%;margin-top:10px">Align camera (live check)</button>
+      <button class="btn" id="btnBlank" type="button" style="width:100%;margin-top:10px">Photograph the empty grid (ignore marks)</button>
       <p class="hint" id="capHint" style="margin-top:12px"></p>
       <div style="display:flex;flex-wrap:wrap;gap:8px">
         <button class="btn sm" id="btnHow" type="button">Show me how (animated guide)</button>
@@ -173,6 +174,7 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
         <p class="hint" id="minInfo" style="margin:0 0 8px"></p>
         <div class="row" style="align-items:center"><label for="rMin" style="flex:1;font-weight:600">Ignore particles smaller than (µm)</label><input id="rMin" type="number" inputmode="decimal" step="any" min="0" style="width:110px"></div>
         <p class="hint" id="minEffect" style="margin:8px 0 0"></p>
+        <p class="hint" id="markInfo" style="margin:8px 0 0" hidden></p>
         <p class="hint" id="crowdInfo" style="margin:8px 0 0" hidden></p>
       </div>
     </div>
@@ -247,6 +249,18 @@ table{width:100%;border-collapse:collapse;font-size:13px} th,td{padding:6px 4px;
       <span class="hint" id="verLine"></span>
       <button class="btn sm" id="btnAbout2" type="button">About</button>
     </div>
+  </div>
+</div>
+
+<div class="sheet" id="blank" hidden>
+  <div class="panel">
+    <div class="row" style="justify-content:space-between"><h2 style="margin:0;font-size:18px">Empty-grid photo</h2><button class="btn sm" id="blankClose" type="button">Done</button></div>
+    <p class="hint" style="margin-top:10px">Specks in the paper, printing flaws or stains can be picked up as particles. Photograph the <b>empty</b> card or tray once, the same way you photograph samples (same mode, side, distance and light). The app records where its marks are and ignores anything of similar size in the same place in later photos.</p>
+    <div class="row"><button class="btn primary big" id="blankShoot" type="button">Take empty photo</button><button class="btn big" id="blankImport" type="button">Import empty photo</button></div>
+    <label class="check" style="margin-top:12px"><input type="checkbox" id="sBlank" checked> Ignore known marks</label>
+    <h3 style="margin:14px 0 0;font-size:15px">Recorded</h3>
+    <ul class="uselist" id="blankList"></ul>
+    <p class="hint" style="margin:8px 0 0">One record per card side or tray window, kept on this device until you remove it. A new empty photo replaces the old record; in Stitch close-ups, each close-up adds to it. Retake it if you reprint the card or it gets dirty. A grain that lands exactly on a mark is ignored too. Not available with a coin reference.</p>
   </div>
 </div>
 

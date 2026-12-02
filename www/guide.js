@@ -144,7 +144,7 @@ const SC = {
   update: () => scene(`
     <rect x="112" y="12" width="96" height="156" rx="14" fill="#0e1113"/><rect x="118" y="20" width="84" height="140" rx="8" fill="var(--card)"/>
     <rect x="118" y="20" width="84" height="20" rx="8" fill="#0f6fae"/>${label(160, 34, 'About', { fill: '#fff', size: 10, bold: 1 })}
-    ${label(160, 66, 'Version 1.8.3', { size: 10 })}
+    ${label(160, 66, 'Version 1.8.4', { size: 10 })}
     <rect class="g-press" x="128" y="84" width="64" height="22" rx="7" fill="${ACC}" style="transform-origin:160px 95px"/>${label(160, 99, 'Check for update', { fill: '#fff', size: 7.5, bold: 1 })}
     <circle class="g-ripple" cx="160" cy="95" r="14" fill="none" stroke="#ffd400" stroke-width="2.5"/>
     <g class="g-in2">${mark(160, 134, true)}</g>
@@ -184,11 +184,12 @@ const TOPICS = [
     ['tray', 'Sample in a window', 'Spread a thin layer in window L (phone macro) or S (clip-on lens). Lay the phone on the deck with the lens over the window.'],
     ['focus', 'Tap to focus, then shoot', 'Tap the tray on the screen, wait for it to sharpen, take the photo. Every photo calibrates itself from the dots.'],
     ['results', 'Take several photos', 'Fresh portion each time. 500 or more grains gives stable D10, D50 and D90.'] ] },
-  { id: 'photos', title: 'Taking good photos', intro: 'Most bad results come from one of these four.', steps: [
+  { id: 'photos', title: 'Taking good photos', intro: 'Most bad results come from one of these.', steps: [
     ['spread', 'Too crowded', 'Spread thinner. The app marks crowded photos and leaves out clumps it cannot separate, but sizes still read high.'],
     ['focus', 'Out of focus', 'Tap to focus on the card or tray, hold still, then shoot. A soft photo is flagged in the photo view.'],
     ['shadow', 'Uneven light', 'Keep your own shadow and hard sun off the sample. Open shade is ideal. Never use the flash.'],
-    ['fill', 'Too far away', 'The smallest size that can be measured is about 6 pixels across. Move closer, or stitch close-ups, to reach smaller grains.'] ] },
+    ['fill', 'Too far away', 'The smallest size that can be measured is about 6 pixels across. Move closer, or stitch close-ups, to reach smaller grains.'],
+    ['outlines', 'Marks on the card or tray', 'Specks in the paper or printing flaws can be counted as particles. Capture → Photograph the empty grid: take one photo of the empty card or tray, and marks found there are ignored in later photos (blue outlines).'] ] },
   { id: 'results', title: 'Reading the results', intro: 'The Results tab covers the photos that are ticked at the top.', steps: [
     ['results', 'Choose the photos', 'Tick or untick photos to see results for all of them or just some. Charts, numbers and exports follow the ticks.'],
     ['outlines', 'What was counted', 'Teal outlines are counted. Orange is under the size limit, red is a clump that was left out, grey is cut by the edge.'],
