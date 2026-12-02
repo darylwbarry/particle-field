@@ -342,24 +342,32 @@ function latticeFrom(cands, aMode, w, h) {
   let cs = 0, sn = 0;
   for (const p of dots) for (const [k, d] of GI.near(p.x, p.y, pitch0 * 1.3)) { if (d < pitch0 * 0.7) continue; const t = 4 * Math.atan2(dots[k].y - p.y, dots[k].x - p.x); cs += Math.cos(t); sn += Math.sin(t); }
   const th = Math.atan2(sn, cs) / 4;
-  let seed = -1, sd = Infinity;
-  dots.forEach((p, k) => { const c = GI.near(p.x, p.y, pitch0 * 1.3).filter(q => q[1] > pitch0 * 0.7).length; const d = Math.hypot(p.x - w / 2, p.y - h / 2); if (c >= 3 && d < sd) { sd = d; seed = k; } });
-  if (seed < 0) return { ok: false };
-  const idx = new Array(dots.length).fill(null), used = new Map(), q = [];
+  // Grow the grid from a seed dot. The seed nearest the centre may be a particle in a crowded sample (similar size, a few
+  // neighbours at about the right spacing), so every plausible seed not yet claimed is tried and the largest grid is kept.
   const A0 = [Math.cos(th) * pitch0, Math.sin(th) * pitch0], B0 = [-Math.sin(th) * pitch0, Math.cos(th) * pitch0];
-  idx[seed] = { i: 0, j: 0, a: A0, b: B0 }; used.set('0,0', seed); q.push(seed);
-  while (q.length) {
-    const k = q.shift(), P = dots[k], I = idx[k];
-    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const v = di ? [I.a[0] * di, I.a[1] * di] : [I.b[0] * dj, I.b[1] * dj];
-      const tol = 0.3 * Math.hypot(v[0], v[1]);
-      const c = GI.near(P.x + v[0], P.y + v[1], tol).sort((a, b) => a[1] - b[1]); if (!c.length) continue;
-      const nk = c[0][0], key = (I.i + di) + ',' + (I.j + dj);
-      if (idx[nk] || used.has(key)) continue;
-      const real = [dots[nk].x - P.x, dots[nk].y - P.y];
-      const na = di ? [real[0] * di, real[1] * di] : I.a, nb = dj ? [real[0] * dj, real[1] * dj] : I.b;
-      idx[nk] = { i: I.i + di, j: I.j + dj, a: na, b: nb }; used.set(key, nk); q.push(nk);
+  const seeds = []; dots.forEach((p, k) => { const c = GI.near(p.x, p.y, pitch0 * 1.3).filter(q => q[1] > pitch0 * 0.7).length; if (c >= 3) seeds.push([Math.hypot(p.x - w / 2, p.y - h / 2), k]); });
+  if (!seeds.length) return { ok: false };
+  seeds.sort((a, b) => a[0] - b[0]);
+  const claimed = new Uint8Array(dots.length); let idx = null, bestN = 0;
+  for (const [, seed] of seeds) {
+    if (claimed[seed]) continue;
+    const ix = new Array(dots.length).fill(null), used = new Map(), q = []; let cnt = 1;
+    ix[seed] = { i: 0, j: 0, a: A0, b: B0 }; used.set('0,0', seed); q.push(seed); claimed[seed] = 1;
+    while (q.length) {
+      const k = q.shift(), P = dots[k], I = ix[k];
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const v = di ? [I.a[0] * di, I.a[1] * di] : [I.b[0] * dj, I.b[1] * dj];
+        const tol = 0.3 * Math.hypot(v[0], v[1]);
+        const c = GI.near(P.x + v[0], P.y + v[1], tol).sort((a, b) => a[1] - b[1]); if (!c.length) continue;
+        const nk = c[0][0], key = (I.i + di) + ',' + (I.j + dj);
+        if (ix[nk] || used.has(key)) continue;
+        const real = [dots[nk].x - P.x, dots[nk].y - P.y];
+        const na = di ? [real[0] * di, real[1] * di] : I.a, nb = dj ? [real[0] * dj, real[1] * dj] : I.b;
+        ix[nk] = { i: I.i + di, j: I.j + dj, a: na, b: nb }; used.set(key, nk); q.push(nk); claimed[nk] = 1; cnt++;
+      }
     }
+    if (cnt > bestN) { bestN = cnt; idx = ix; }
+    if (bestN > 0.5 * dots.length) break;
   }
   const pts = []; dots.forEach((p, k) => { if (idx[k]) pts.push({ i: idx[k].i, j: idx[k].j, x: p.x, y: p.y }); });
   if (pts.length < 12) return { ok: false };
@@ -614,7 +622,7 @@ function polyMask(poly, x0, y0, w, h, f) { // mask over a crop whose pixel (X,Y)
  * opts: thrMode 'half'|'otsu'|'manual', thr (0..1), open (px), split (bool), splitDepthUm, band (px), maxSizeUm, heightZmm (0 = off), maxPix
  */
 function measureParticles(g, w, h, cal, opts = {}) {
-  const o = Object.assign({ thrMode: 'half', thr: 0.5, open: 1, split: true, splitDepthUm: 14, clumpSolidity: 0.86, band: 3, maxSizeUm: 2500, heightZmm: 0, maxPix: 6e6, brightThr: 0.15 }, opts);
+  const o = Object.assign({ thrMode: 'half', thr: 0.5, open: 1, split: true, splitDepthUm: 14, clumpSolidity: 0.86, crowdRing: 0.3, band: 3, maxSizeUm: 2500, heightZmm: 0, maxPix: 6e6, brightThr: 0.15 }, opts);
   const bright = cal.polarity === 'bright';
   if (bright) g = invertAbout(g, cal.whiteRef);
   const poly = roiPolygon(cal);
@@ -701,13 +709,18 @@ function measureParticles(g, w, h, cal, opts = {}) {
     const hull0 = convexHull(bpts[L]); let ha = 0; for (let k = 0; k < hull0.length; k++) { const p = hull0[k], q2 = hull0[(k + 1) % hull0.length]; ha += p[0] * q2[1] - q2[0] * p[1]; }
     const per = hull0.reduce((s2, p, k) => s2 + Math.hypot(p[0] - hull0[(k + 1) % hull0.length][0], p[1] - hull0[(k + 1) % hull0.length][1]), 0);
     const solid = Math.min(1, A[L] / (Math.abs(ha) / 2 + per / 2 + 1));   // area / convex-hull area (hull through pixel centres, so add half a pixel all round)
+    // Neighbour crowding: how much of a ring just outside this particle is taken up by other particles. In a heap the outline
+    // of any one grain cannot be trusted (hidden parts, grains on top of each other), even where the blob itself looks compact.
+    let rHit = 0, rTot = 0; { const rq = Math.sqrt(A[L] / Math.PI), ccx = SX[L] / A[L], ccy = SY[L] / A[L];
+      for (const kr of [1.25, 1.55, 1.9]) { const rr = rq * kr + 2; for (let a = 0; a < 24; a++) { const x = Math.round(ccx + rr * Math.cos(a * Math.PI / 12)), y = Math.round(ccy + rr * Math.sin(a * Math.PI / 12)); if (x < 0 || y < 0 || x >= cw || y >= ch) continue; rTot++; const l2 = lab[y * cw + x]; if (l2 && l2 !== L) rHit++; } } }
+    const crowd = rTot ? rHit / rTot : 0;
     const hullPx = hull0.map(p => toOrig(p[0], p[1]));
     const hullMM = hullPx.map(p => toPlane(cal, p[0], p[1]));
     const [fmx, fmn] = ferets(hullMM, pxmm);
     let ecd = 2000 * Math.sqrt(areaMM / Math.PI), fmax = fmx * 1000, fmin = fmn * 1000;
     if (Zum) { const k = 1 / (1 + ecd / (2 * Zum)); ecd *= k; fmax *= k; fmin *= k; }
     parts.push({ id: parts.length + 1, ecd, fmax, fmin, areaUm2: areaMM * 1e6, binAreaUm2: A[L] * J * 1e6, cx, cy, edge: !!edge[L],
-      aspect: fmin / fmax, round: Math.min(1, 4 * areaMM * 1e6 / (Math.PI * fmax * fmax)), opaque: rfg[L] < 0.6, solid, clump: solid < o.clumpSolidity && A[L] >= 40, hull: hullPx.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]) });
+      aspect: fmin / fmax, round: Math.min(1, 4 * areaMM * 1e6 / (Math.PI * fmax * fmax)), opaque: rfg[L] < 0.6, solid, crowd, clump: (solid < o.clumpSolidity && A[L] >= 40) || crowd > o.crowdRing, hull: hullPx.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]) });
   }
   return { parts, coverage: roiN ? covN / roiN : 0, roiPoly: poly, crop: [bx0, by0, cw0, ch0], f, thr: T, bgNorm: norm, umPerPx: cal.umPerPx };
 }

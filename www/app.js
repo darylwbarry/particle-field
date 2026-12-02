@@ -1,7 +1,7 @@
 /* Particle Field — mobile UI. Measurement lives in core.js (runs in worker.js). */
 'use strict';
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const VERSION = '1.8.1', BUILD = '2026-11-29';              // keep in step with the cache name in sw.js
+const VERSION = '1.8.2', BUILD = '2026-12-02';              // keep in step with the cache name in sw.js
 const MAXPIX = 16.0e6;               // iOS canvas limit is 16.7 MP; 48 MP photos are downscaled 2x (≈ their real resolution)
 const OVC = { ok: '#35e0c2', fine: '#ffb020', coarse: '#be96ff', edge: '#80929a', clump: '#ff5a7a', dup: '#5d6b73' };
 
@@ -180,7 +180,7 @@ function renderImages() {
       if (r.quick) { badge = '<span class="badge busy">Estimate</span>'; line = `${esc(r.cal.kind === 'coin' ? r.refName : 'Card ' + r.cal.window)} · ${r.cal.umPerPx.toFixed(1)} µm/px · ${n} counted · sizes from ${fmt2(r.cut)} µm`; }
       if (r.mosaic) { const nd = r.res.parts.filter(p => p.status === 'dup').length; line = `Close-up ${i + 1} · ${r.cal.umPerPx.toFixed(2)} µm/px · ${n} counted${nd ? ` · ${nd} already in another photo` : ''} · sizes from ${fmt2(r.cut)} µm`; }
       if (r.nClump && S.clumps !== false) line += ` · ${r.nClump} clump${r.nClump > 1 ? 's' : ''} left out`;
-      if (r.crowded) { badge = '<span class="badge warn">Crowded</span>'; line += ` · <b>${Math.round(100 * r.cover)} % covered: spread thinner</b>`; }
+      if (r.crowded) { badge = '<span class="badge warn">Crowded</span>'; line += ` · <b>${r.cover > 0.25 ? Math.round(100 * r.cover) + ' % covered' : Math.round(100 * r.clumpFrac) + ' % of the sample is in piles'}: spread thinner</b>`; }
       if (r.use === false) line += ' · <b>not in results</b>'; }
     return `<li data-i="${i}">${r.thumb ? `<img src="${r.thumb}" alt="">` : '<img alt="">'}<div class="meta"><b>${esc(r.name)}</b><span class="hint">${line}</span></div>${badge}<button class="btn sm" data-rm="${i}" type="button" aria-label="Remove">✕</button></li>`;
   }).join('');
@@ -203,7 +203,7 @@ function renderResults() {
     if (document.activeElement !== $('#rMin')) $('#rMin').value = S.min;
     const nCl = S.clumps !== false ? done.reduce((s, r) => s + (r.nClump || 0), 0) : 0, crowd = done.filter(r => r.crowded);
     $('#crowdInfo').hidden = !(nCl || crowd.length);
-    $('#crowdInfo').innerHTML = (crowd.length ? `<b style="color:var(--warn)">${crowd.length === done.length ? (done.length > 1 ? 'These photos are' : 'This photo is') : crowd.length + ' of the selected photos are'} crowded</b> (up to ${Math.round(100 * Math.max(...crowd.map(r => r.cover)))} % of the sample area covered). Touching and piled particles cannot all be told apart, so sizes read high. Spread a thinner layer, aiming for under about 15 % covered, and retake. ` : '') + (nCl ? `${nCl.toLocaleString()} clump${nCl > 1 ? 's' : ''} that could not be separated ${nCl > 1 ? 'were' : 'was'} left out (red in the photo view).` : '');
+    $('#crowdInfo').innerHTML = (crowd.length ? `<b style="color:var(--warn)">${crowd.length === done.length ? (done.length > 1 ? 'These photos are' : 'This photo is') : crowd.length + ' of the selected photos are'} crowded</b> (up to ${Math.round(100 * Math.max(...crowd.map(r => r.clumpFrac)))} % of the particle area sits in piles or touching groups, which are left out). Only the grains lying apart are measured, and those may not represent the whole sample. Spread a thinner layer, aiming for under about 15 % covered, and retake. ` : '') + (nCl ? `${nCl.toLocaleString()} clump${nCl > 1 ? 's' : ''} that could not be separated ${nCl > 1 ? 'were' : 'was'} left out (red in the photo view).` : '');
     $('#minEffect').innerHTML = `Now ignoring everything under <b>${fmt2(cut)} µm</b>${cut > (+S.min || 0) ? ' (your threshold is below what these photos can measure, so the measurable limit applies)' : ''} · ${nFine.toLocaleString()} detected particle${nFine === 1 ? '' : 's'} ignored as too small.`; }
   const ms = all.map(p => p.vol), st = core().stats(all.map(p => p.size), ms, S.bins);
   window._st = st;
@@ -262,14 +262,14 @@ function openViewer(i) {
   if (r.state !== 'done') { if (r.state === 'fail') toast(r.why); return; }
   V.r = r; $('#viewer').hidden = false; $('#vTitle').textContent = r.name;
   const c = r.cal, q = r.q, n = r.res.parts.filter(p => p.status === 'ok').length, ne = r.res.parts.filter(p => p.status === 'edge').length;
-  const lg = `<div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span>${r.mosaic ? `<span><i style="background:${OVC.dup}"></i>Counted in another photo</span>` : ''}${r.nClump && S.clumps !== false ? `<span><i style="background:${OVC.clump}"></i>Clump, left out</span>` : ''}</div>${r.crowded ? `<b style="color:#ffc04d">Crowded: ${Math.round(100 * r.cover)} % of the sample area is covered. Spread a thinner layer (under about 15 %) so particles sit apart.</b>` : ''}`;
+  const lg = `<div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span>${r.mosaic ? `<span><i style="background:${OVC.dup}"></i>Counted in another photo</span>` : ''}${r.nClump && S.clumps !== false ? `<span><i style="background:${OVC.clump}"></i>Clump, left out</span>` : ''}</div>${r.crowded ? `<b style="color:#ffc04d">Crowded: ${Math.round(100 * r.clumpFrac)} % of the particle area is in piles or touching groups (red), which are left out. Spread a thinner layer so particles sit apart.</b>` : ''}`;
   if (r.quick) $('#vInfo').innerHTML = `<b style="color:#8fd3ff">Quick estimate</b> · sizes from ${fmt2(r.minUm)} µm up<br>
    ${c.kind === 'coin' ? `Scale from ${esc(r.refName)} (red outline) · camera tilt ≈ ${c.tiltDeg.toFixed(0)}°${c.tiltDeg > 25 ? ' <b style="color:#ffc04d">– shoot from straighter above</b>' : ''}` : `Reference card ${c.window} · ${c.nDots} dots`} · ${c.umPerPx.toFixed(1)} µm/px · ${c.polarity === 'bright' ? 'light particles on dark' : 'dark particles on light'}<br>
    ${n} counted · ${ne} cut by the edge${r.scaled ? ' · photo downscaled to 16 MP' : ''}${lg}`;
   else $('#vInfo').innerHTML = `<b style="color:${q.level === 'good' ? '#4fd1a5' : q.level === 'warn' ? '#ffc04d' : '#ff6b77'}">${esc(q.msg)}</b><br>
    ${c.polarity === 'bright' ? 'Side-lit (bright on black)' : 'Backlit (dark on white)'} · Window ${c.window} · ${c.umPerPx.toFixed(3)} µm/px · ${c.nDots} dots · fit residual ${c.rmsUm.toFixed(1)} µm · edge blur ≈ ${isFinite(q.blurSigmaPx) ? q.blurSigmaPx.toFixed(1) : '–'} px · est. ±${q.est200pct.toFixed(1)} % at 200 µm<br>
    ${n} counted · ${ne} cut by the window edge${r.scaled ? ' · photo downscaled to 16 MP' : ''}
-   <div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span>${r.mosaic ? `<span><i style="background:${OVC.dup}"></i>Counted in another photo</span>` : ''}${r.nClump && S.clumps !== false ? `<span><i style="background:${OVC.clump}"></i>Clump, left out</span>` : ''}</div>${r.crowded ? `<b style="color:#ffc04d">Crowded: ${Math.round(100 * r.cover)} % of the sample area is covered. Spread a thinner layer (under about 15 %) so particles sit apart.</b>` : ''}`;
+   <div class="legend"><span><i style="background:${OVC.ok}"></i>Counted</span><span><i style="background:${OVC.fine}"></i>Ignored (under ${fmt2(r.cut)} µm)</span><span><i style="background:${OVC.coarse}"></i>Above max</span><span><i style="background:${OVC.edge}"></i>Cut by edge</span>${r.mosaic ? `<span><i style="background:${OVC.dup}"></i>Counted in another photo</span>` : ''}${r.nClump && S.clumps !== false ? `<span><i style="background:${OVC.clump}"></i>Clump, left out</span>` : ''}</div>${r.crowded ? `<b style="color:#ffc04d">Crowded: ${Math.round(100 * r.clumpFrac)} % of the particle area is in piles or touching groups (red), which are left out. Spread a thinner layer so particles sit apart.</b>` : ''}`;
   requestAnimationFrame(() => { fitViewer(); drawViewer(); });
 }
 function fitViewer() { const st = $('#vStage'), p = V.r.prev; V.s = Math.min(st.clientWidth / p.canvas.width, st.clientHeight / p.canvas.height); V.tx = (st.clientWidth - p.canvas.width * V.s) / 2; V.ty = (st.clientHeight - p.canvas.height * V.s) / 2; }
